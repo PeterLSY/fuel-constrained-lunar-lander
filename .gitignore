@@ -1,0 +1,18 @@
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# training outputs (models, logs, videos)
+runs/
+*.zip
+*.mp4
+
+# editors / OS
+.vscode/
+.idea/
+.DS_Store

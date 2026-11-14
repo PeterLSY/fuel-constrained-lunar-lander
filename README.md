@@ -1,0 +1,78 @@
+# Fuel-Constrained Lunar Landing under Wind
+
+COMP 3106 (Fall 2026) course project, Group 88.
+
+We add a finite fuel tank and wind to Gymnasium's `LunarLander-v3` and compare three
+ways of making an RL agent respect the fuel limit:
+
+- a fixed reward penalty (DQN and PPO baselines from Stable-Baselines3)
+- PPO-Lagrangian with a learned multiplier, written from scratch in PyTorch
+- a rule-based fuel-reserve shield that overrides unsafe actions
+
+## Team
+
+| Member | Lead on |
+|---|---|
+| Bowen Zhang | environment wrapper, shield, demo |
+| Suyang Liu | PPO and PPO-Lagrangian |
+| Yuntian Ye | SB3 baselines, evaluation, SAC stretch goal |
+
+## Setup
+
+Tested with Python 3.12.
+
+```
+python -m venv .venv
+.venv\Scripts\activate          # Windows
+source .venv/bin/activate       # macOS / Linux
+pip install -r requirements.txt
+```
+
+Run the tests to check that Box2D and LunarLander work on your machine:
+
+```
+pytest
+```
+
+## Environment
+
+Summary of the setup from the proposal:
+
+- Fuel: main engine costs 1 unit per frame, each side engine 0.1. With an empty tank
+  every firing action becomes a no-op.
+- The remaining fuel fraction is appended to the observation (8-D -> 9-D).
+- Budgets: 100 / 180 / 260 units (tight / medium / loose).
+- Wind: `wind_power` in [0, 20], `turbulence_power` in [0, 2].
+
+## Layout
+
+```
+fuel_lander/
+    envs/          fuel wrapper, wind settings, shield
+    agents/        from-scratch PPO and PPO-Lagrangian
+    evaluation/    evaluation loop, logging, plots
+scripts/           training / evaluation entry points (added as we go)
+tests/             unit tests
+```
+
+Training outputs (models, logs, videos) go in `runs/`, which is not tracked.
+
+## Code style
+
+- Format with `ruff format .` and lint with `ruff check .` before committing
+  (line length 100, settings are in `pyproject.toml`).
+- Docstrings on public functions and classes.
+- Every training / evaluation script takes a `--seed` argument.
+- Tests live in `tests/` and are named `test_*.py`.
+
+## Training
+
+TODO
+
+## Evaluation
+
+TODO
+
+## Demo
+
+TODO

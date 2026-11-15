@@ -67,7 +67,26 @@ Training outputs (models, logs, videos) go in `runs/`, which is not tracked.
 
 ## Training
 
-TODO
+Run scripts from the repository root with `python -m`.
+
+From-scratch PPO on the original `LunarLander-v3`:
+
+```
+python -m scripts.train_ppo --seed 0 --total-steps 1000000
+```
+
+SB3 PPO with the same hyperparameters, used as a reference for our implementation:
+
+```
+python -m scripts.sb3_ppo_reference --seed 0 --total-steps 1000000
+```
+
+Both write `progress.csv`, the model and `eval.json` to `runs/<name>_seed<seed>/`.
+After running a few seeds of each, compare them with:
+
+```
+python -m scripts.compare_ppo_sb3
+```
 
 ## Evaluation
 

@@ -34,6 +34,17 @@ Run the tests to check that Box2D and LunarLander work on your machine:
 pytest
 ```
 
+Python 3.14 on Windows: `box2d-py` has no prebuilt wheel, and the normal install fails with
+`command 'swig.exe' failed`. With the Visual Studio C++ build tools installed, build it inside
+the venv first and then install the rest:
+
+```
+pip install swig setuptools wheel
+$env:PATH = "$PWD\.venv\Scripts;$env:PATH"      # PowerShell, so swig.exe is found
+pip install --no-build-isolation box2d-py==2.3.8
+pip install -r requirements.txt
+```
+
 ## Environment
 
 Summary of the setup from the proposal:

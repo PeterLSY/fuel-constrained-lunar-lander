@@ -95,6 +95,20 @@ written to `runs/sb3_dqn_seed<seed>/` in the same format:
 python -m scripts.sb3_dqn_baseline --seed 0 --total-steps 500000
 ```
 
+### Budget calibration
+
+The budgets are meant to be about 40% / 70% / 100% of the fuel an unconstrained PPO agent
+burns per episode. After training a few `sb3_ppo_reference` seeds, check them with:
+
+```
+python -m scripts.calibrate_budgets                   # PPO, no wind
+python -m scripts.calibrate_budgets --wind-power 10   # same agents under wind
+```
+
+It prints the mean fuel (95% CI over seeds), each budget as a fraction of it, the share of
+episodes that would have run dry with that tank, and a suggested budget for each target.
+Results are saved to `runs/budget_calibration_<algo>.json`.
+
 ## Evaluation
 
 TODO

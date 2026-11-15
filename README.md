@@ -88,6 +88,13 @@ After running a few seeds of each, compare them with:
 python -m scripts.compare_ppo_sb3
 ```
 
+SB3 DQN baseline on the original `LunarLander-v3` (rl-baselines3-zoo hyperparameters),
+written to `runs/sb3_dqn_seed<seed>/` in the same format:
+
+```
+python -m scripts.sb3_dqn_baseline --seed 0 --total-steps 500000
+```
+
 ## Evaluation
 
 TODO

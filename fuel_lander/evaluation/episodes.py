@@ -35,10 +35,15 @@ def run_episodes(act, env, n_episodes=100, seed=0):
                 fuel += MAIN_COST
             elif action in SIDE_ENGINES:
                 fuel += SIDE_COST
-            obs, reward, terminated, truncated, _ = env.step(action)
+            obs, reward, terminated, truncated, info = env.step(action)
             total += reward
             steps += 1
             done = terminated or truncated
+
+        # With a fuel tank, firing actions are blocked once it is empty, so the actions
+        # above overcount. FuelWrapper reports what was really burned.
+        if "fuel_used" in info:
+            fuel = info["fuel_used"]
 
         returns.append(total)
         lengths.append(steps)

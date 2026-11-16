@@ -55,6 +55,25 @@ Summary of the setup from the proposal:
 - Budgets: 100 / 180 / 260 units (tight / medium / loose).
 - Wind: `wind_power` in [0, 20], `turbulence_power` in [0, 2].
 
+The tank is `FuelWrapper` in `fuel_lander/envs/fuel.py`. The capacity is an argument, no
+budget is built in:
+
+```python
+from fuel_lander.envs.fuel import make_fuel_lander
+
+env = make_fuel_lander(capacity=120)  # 9-D observation
+env = make_fuel_lander(capacity=120, enable_wind=True, wind_power=10.0, turbulence_power=1.0)
+agent = PPO(lambda: make_fuel_lander(capacity=120), n_envs=16, seed=0)
+```
+
+- An engine fires only if the tank holds the fuel for the whole frame (with 0.5 units left
+  the main engine is already a no-op, a side engine still fires), so the fuel used in an
+  episode never exceeds the capacity.
+- `info` has `fuel_cost` (burned this step, the c_t of the proposal), `fuel_used`,
+  `fuel_remaining` and `fuel_blocked` (a firing action was replaced by a no-op this step).
+- `observe_fuel=False` keeps the 8-D observation, for the ablation without fuel information.
+- The reward is not changed.
+
 ## Layout
 
 ```

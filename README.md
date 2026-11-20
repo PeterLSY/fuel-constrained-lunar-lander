@@ -118,6 +118,28 @@ After running a few seeds of each, compare them with:
 python -m scripts.compare_ppo_sb3
 ```
 
+From-scratch PPO-Lagrangian on LunarLander with a fuel tank, and plain PPO on the same
+tank for comparison:
+
+```
+python -m scripts.train_ppo_lagrangian --seed 0 --capacity 260 --cost-limit 120
+python -m scripts.train_ppo --seed 0 --capacity 260
+```
+
+- `--capacity` is the tank (hard limit) and `--cost-limit` is the budget d for the expected
+  fuel per episode. They are separate settings. With capacity equal to d the constraint can
+  never be violated and lambda stays at 0.
+- `--lambda-lr` is the dual ascent step size (default 0.001). `--lambda-lr 0 --lambda-init 0.3`
+  keeps lambda fixed, which works like a fixed penalty.
+- The final policy is evaluated twice, with sampled and with greedy actions. The constraint
+  is learned for the sampled policy, the greedy one burns more fuel.
+
+Return, fuel and lambda during training:
+
+```
+python -m scripts.plot_lagrangian "runs/ppo_lag_d120_seed*" --cost-limit 120
+```
+
 SB3 DQN baseline on the original `LunarLander-v3` (rl-baselines3-zoo hyperparameters),
 written to `runs/sb3_dqn_seed<seed>/` in the same format:
 

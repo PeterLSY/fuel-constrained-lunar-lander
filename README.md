@@ -278,3 +278,5 @@ python -m scripts.summarize_runs "runs/sb3_ppo_beta0.3_seed*" "lag d70=runs/ppo_
 It reads `eval.json` (sampled / greedy sections, or an older single summary, which counts as
 greedy) and `evaluations.csv` where it exists, and writes `runs/summary.json` and, with
 `--plot`, `runs/summary_curves.png`. Metrics a run does not have are shown as `-`.
+
+Results so far (baselines, budget calibration, penalty sweep) are in `docs/results.md`.

@@ -315,10 +315,12 @@ class PPO:
 
         return {k: float(np.mean(v)) for k, v in stats.items()}
 
-    def learn(self, total_steps, log_path=None, verbose=True):
+    def learn(self, total_steps, log_path=None, verbose=True, callback=None):
         """Train until at least total_steps environment steps have been collected.
 
         If log_path is given, one row per rollout is written there as CSV.
+        callback(agent) is called after every update, for example to test the policy
+        during training (fuel_lander.evaluation.periodic).
         """
         start = time.time()
         first_row = True
@@ -355,6 +357,9 @@ class PPO:
                         writer.writeheader()
                     writer.writerow(row)
                 first_row = False
+
+            if callback is not None:
+                callback(self)
 
     def save(self, path):
         torch.save(

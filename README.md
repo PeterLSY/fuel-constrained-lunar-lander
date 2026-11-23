@@ -178,6 +178,14 @@ python -m scripts.train_ppo --seed 0 --capacity 260
   keeps lambda fixed, which works like a fixed penalty.
 - The final policy is evaluated twice, with sampled and with greedy actions. The constraint
   is learned for the sampled policy, the greedy one burns more fuel.
+- For plain PPO `--cost-limit` is optional and only used to report the violation rate.
+- `--shield` puts the fuel-reserve shield around the env (`--shield-margin`, default 0.2),
+  for training and for every evaluation. The agent learns from the action it sampled, so
+  for PPO the shield is part of the environment.
+- Both scripts test the policy about every `--eval-every` steps (default 50000, 20 sampled
+  episodes) and write `evaluations.csv`, like the SB3 scripts. `eval.json` has the same
+  sampled / greedy sections, so `summarize_runs` reads our runs and the baselines in the
+  same way.
 
 Return, fuel and lambda during training:
 
@@ -267,7 +275,10 @@ During SB3 training, `callbacks.ProgressLogger` writes `progress.csv` (same colu
 from-scratch PPO logs, including `mean_cost`) and `callbacks.EvalLogger` tests the policy
 every `eval_every` steps on its own seeds, writes `evaluations.csv` and keeps the best model.
 `stats.steps_to_success` reads the first step at which the success rate reaches 70%, the
-sample-efficiency metric.
+sample-efficiency metric. `periodic.PeriodicEval` writes the same `evaluations.csv` for the
+from-scratch agents, it is passed to `PPO.learn` as the `callback`. Our PPO only changes
+the policy between rollouts, so its rows are up to one rollout (16384 steps with 16 envs)
+later than the multiples of `eval_every`.
 
 To compare groups of runs (mean +- 95% CI over seeds, `label=` is optional):
 

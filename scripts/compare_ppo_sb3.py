@@ -28,7 +28,9 @@ def load_curve(path):
 
 def load_eval(path):
     with open(path) as f:
-        return json.load(f)
+        data = json.load(f)
+    # train_ppo saves a sampled and a greedy result, the SB3 reference only a greedy one
+    return data.get("greedy", data)
 
 
 def main():

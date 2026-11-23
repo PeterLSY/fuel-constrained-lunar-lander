@@ -208,8 +208,42 @@ Results are saved to `runs/budget_calibration_<algo>.json`.
 
 ## Evaluation
 
-TODO
+Shared code is in `fuel_lander/evaluation/`. Evaluation always runs on the env without
+reward shaping, so returns are comparable across methods.
 
-## Demo
+`episodes.run_episodes` gives per-episode `return`, `length`, `fuel`, `success` (at rest on
+the pad), `landed` (at rest anywhere), `crash` (ended without coming to rest) and
+`dry_crash` (a crash after the empty tank blocked an engine, the out-of-fuel crash).
+`summarize(stats, cost_limit=d)` turns them into rates and adds `violation_rate`, the share
+of episodes that burned more than d. The constraint is on the mean fuel, so report the
+mean fuel against d next to the violation rate.
 
-TODO
+`episodes.evaluate` runs a policy twice, sampled and greedy, on the same initial states,
+and keeps the per-episode fuel so violation rates for other budgets can be computed later:
+
+```python
+from fuel_lander.evaluation.episodes import evaluate, sb3_act
+
+results = evaluate(
+    sb3_act(model), lambda: make_fuel_lander(capacity=260), 100, seed=10_000, cost_limit=70
+)  # {"sampled": {...}, "greedy": {...}}
+```
+
+For SB3 DQN "sampled" means epsilon-greedy with the final exploration rate, so for DQN the
+greedy result is the main one.
+
+During SB3 training, `callbacks.ProgressLogger` writes `progress.csv` (same columns as the
+from-scratch PPO logs, including `mean_cost`) and `callbacks.EvalLogger` tests the policy
+every `eval_every` steps on its own seeds, writes `evaluations.csv` and keeps the best model.
+`stats.steps_to_success` reads the first step at which the success rate reaches 70%, the
+sample-efficiency metric.
+
+To compare groups of runs (mean +- 95% CI over seeds, `label=` is optional):
+
+```
+python -m scripts.summarize_runs "runs/sb3_ppo_beta0.3_seed*" "lag d70=runs/ppo_lag_d70_seed*" --cost-limit 70 --mode sampled --plot
+```
+
+It reads `eval.json` (sampled / greedy sections, or an older single summary, which counts as
+greedy) and `evaluations.csv` where it exists, and writes `runs/summary.json` and, with
+`--plot`, `runs/summary_curves.png`. Metrics a run does not have are shown as `-`.

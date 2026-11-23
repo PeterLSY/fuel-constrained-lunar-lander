@@ -18,6 +18,7 @@ import numpy as np
 from stable_baselines3 import DQN, PPO
 
 from fuel_lander.evaluation.episodes import run_episodes
+from fuel_lander.evaluation.stats import mean_ci
 
 ENV_ID = "LunarLander-v3"
 EVAL_SEED = 10_000
@@ -25,30 +26,6 @@ RUNS = Path("runs")
 BUDGETS = {"tight": 100, "medium": 180, "loose": 260}
 TARGET_FRACTIONS = {"tight": 0.4, "medium": 0.7, "loose": 1.0}
 ALGOS = {"ppo": PPO, "dqn": DQN}
-
-# two-sided 95% t critical values by degrees of freedom; 1.96 beyond the table
-T_95 = {
-    1: 12.706,
-    2: 4.303,
-    3: 3.182,
-    4: 2.776,
-    5: 2.571,
-    6: 2.447,
-    7: 2.365,
-    8: 2.306,
-    9: 2.262,
-    10: 2.228,
-}
-
-
-def mean_ci(values):
-    """Mean and half-width of the 95% confidence interval (t distribution)."""
-    values = np.asarray(values, dtype=float)
-    n = len(values)
-    if n < 2:
-        return float(values.mean()), float("nan")
-    half = T_95.get(n - 1, 1.96) * values.std(ddof=1) / np.sqrt(n)
-    return float(values.mean()), float(half)
 
 
 def budget_table(fuels, budgets=BUDGETS):

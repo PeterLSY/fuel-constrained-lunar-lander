@@ -74,6 +74,51 @@ agent = PPO(lambda: make_fuel_lander(capacity=120), n_envs=16, seed=0)
 - `observe_fuel=False` keeps the 8-D observation, for the ablation without fuel information.
 - The reward is not changed.
 
+### Shield
+
+`FuelShield` in `fuel_lander/envs/shield.py` is a wrapper on top of `FuelWrapper`, so it works
+with every agent that takes a `make_env` function:
+
+```python
+from fuel_lander.envs.shield import make_shielded_lander
+
+env = make_shielded_lander(capacity=120)  # same 9-D observation, same reward
+agent = PPOLagrangian(lambda: make_shielded_lander(capacity=260), cost_limit=120)
+```
+
+Every step it estimates the fuel a final braking burn needs from the current height and
+descent speed (the reserve). While the tank holds more than `(1 + margin)` times that, the
+agent's action is executed unchanged. Below it the shield is active:
+
+- the main engine is forced on when braking can not wait any longer,
+- before that the main engine is held off, firing early would waste the reserve,
+- side engines are masked once the fuel is down to the braking fuel itself
+  (`mask_side="reserve"`, the default; `"always"` and `"never"` are the other options).
+
+`info` has `shield_override` (the shield replaced the agent's action), `shield_action` (the
+action it passed on to the fuel wrapper), `shield_active` and `shield_reserve`.
+
+To test it on trained agents (nothing is trained, the shield is only added at test time):
+
+```
+python -m scripts.evaluate_shield "runs/ppo_tank260_seed*" --capacities 100 120 160 260
+```
+
+Three plain PPO agents trained with a 260 tank (1M steps), which burn the whole tank, flown
+with smaller tanks (100 sampled episodes each, no wind, default shield settings):
+
+| tank | success without | success with shield | crash without | crash with shield |
+|---|---|---|---|---|
+| 100 | 0% | 56% | 100% | 34% |
+| 120 | 0% | 73% | 100% | 14% |
+| 160 | 36% | 96% | 64% | 2% |
+| 260 | 98% | 99% | 0% | 0% |
+
+Limits of v1: the shield only controls the vertical speed. It does not steer to the pad or
+keep the lander upright, and it measures height from the pad, not from the terrain next to
+it. The braking plan takes about 65 units from the starting height, so with a tank of
+about 80 or less the shield is active from the first step.
+
 ## Layout
 
 ```

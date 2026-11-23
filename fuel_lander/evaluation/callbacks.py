@@ -10,7 +10,8 @@
     )
 
 For the fuel to show up in progress.csv the training env needs a Monitor that records
-fuel_used: make_vec_env(..., monitor_kwargs=MONITOR_KWARGS).
+fuel_used: make_vec_env(..., monitor_kwargs=MONITOR_KWARGS). With a FuelPenalty env use
+PENALTY_MONITOR_KWARGS, so the return is logged without the penalty.
 """
 
 import csv
@@ -22,6 +23,8 @@ from fuel_lander.evaluation.episodes import run_episodes, sb3_act, summarize
 
 # let SB3's Monitor keep the fuel of each finished training episode
 MONITOR_KWARGS = dict(info_keywords=("fuel_used",))
+# and the return before the fuel penalty (FuelPenalty puts it in info)
+PENALTY_MONITOR_KWARGS = dict(info_keywords=("fuel_used", "raw_return"))
 
 # evaluation episodes during training use their own seeds, so picking the best
 # checkpoint on them does not leak into the final evaluation (seeds 10_000+)
@@ -44,6 +47,8 @@ class ProgressLogger(BaseCallback):
     Columns match the from-scratch PPO logs (steps, mean_return, mean_length, mean_cost),
     so scripts/plot_lagrangian.py can read them. With log_every=None a row is written
     after every rollout (PPO); DQN rollouts are only a few steps, so pass log_every.
+    When the Monitor recorded raw_return (training with a reward penalty), mean_return is
+    the return without the penalty, so it is comparable with the other methods.
     """
 
     def __init__(self, path, log_every=None):
@@ -57,7 +62,8 @@ class ProgressLogger(BaseCallback):
     def _write(self):
         episodes = self.model.ep_info_buffer
         row = [self.num_timesteps]
-        for key in ("r", "l", "fuel_used"):
+        return_key = "raw_return" if any("raw_return" in ep for ep in episodes) else "r"
+        for key in (return_key, "l", "fuel_used"):
             values = [ep[key] for ep in episodes if key in ep]
             row.append(float(np.mean(values)) if values else float("nan"))
         with open(self.path, "a", newline="") as f:
@@ -71,6 +77,12 @@ class ProgressLogger(BaseCallback):
 
     def _on_rollout_end(self):
         if self.log_every is None:
+            self._write()
+
+    def _on_training_end(self):
+        # with a step interval, the steps after the last full interval are logged too
+        if self.log_every and self.num_timesteps > self.last_log:
+            self.last_log = self.num_timesteps
             self._write()
 
 

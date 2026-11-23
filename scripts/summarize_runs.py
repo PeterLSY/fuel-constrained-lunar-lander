@@ -10,6 +10,9 @@ and "=". Every run directory needs an eval.json. Formats that are understood:
   use fuel_lander.evaluation.episodes.evaluate,
 - a single summary (older scripts, evaluated greedily), used for --mode greedy only.
 
+With --model best the "best" section is used instead (the best checkpoint during training,
+written by train_sb3_penalty). Runs without one are skipped.
+
 Violation rates are computed at --cost-limit from the per-episode fuel when eval.json has
 it, otherwise taken from eval.json if it was evaluated at the same budget. Steps to 70%
 success come from evaluations.csv (written by EvalLogger) where it exists.
@@ -48,8 +51,10 @@ def parse_group(arg):
     return label, arg
 
 
-def eval_section(data, mode):
+def eval_section(data, mode, model="final"):
     """The summary for this evaluation mode, or None if the run was not evaluated that way."""
+    if model == "best":
+        data = data.get("best", {})
     if mode in data:
         return data[mode]
     if mode == "greedy" and "mean_return" in data:
@@ -68,11 +73,11 @@ def violation_rate(section, cost_limit):
     return float("nan")
 
 
-def run_metrics(run_dir, mode, cost_limit=None, threshold=0.7):
+def run_metrics(run_dir, mode, cost_limit=None, threshold=0.7, model="final"):
     """Metrics of one run as a dict of floats (nan where they are not available)."""
     run_dir = Path(run_dir)
     with open(run_dir / "eval.json") as f:
-        section = eval_section(json.load(f), mode)
+        section = eval_section(json.load(f), mode, model)
     if section is None:
         return None
     metrics = {key: float(section.get(key, float("nan"))) for key, *_ in COLUMNS}
@@ -89,11 +94,11 @@ def run_metrics(run_dir, mode, cost_limit=None, threshold=0.7):
     return metrics
 
 
-def summarize_group(run_dirs, mode, cost_limit=None, threshold=0.7):
+def summarize_group(run_dirs, mode, cost_limit=None, threshold=0.7, model="final"):
     """Per-seed metrics and their mean and CI for one group of runs."""
     per_run = {}
     for d in run_dirs:
-        metrics = run_metrics(d, mode, cost_limit, threshold)
+        metrics = run_metrics(d, mode, cost_limit, threshold, model)
         if metrics is not None:
             per_run[Path(d).name] = metrics
     keys = [key for key, *_ in COLUMNS] + ["steps_to_success"]
@@ -174,6 +179,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("groups", nargs="+", help="[label=]glob pattern of run directories")
     parser.add_argument("--mode", choices=["sampled", "greedy"], default="sampled")
+    parser.add_argument("--model", choices=["final", "best"], default="final")
     parser.add_argument("--cost-limit", type=float, default=None, help="budget d")
     parser.add_argument("--threshold", type=float, default=0.7, help="success for sample eff.")
     parser.add_argument("--out", type=str, default="runs/summary.json")
@@ -192,14 +198,14 @@ def main():
         raise SystemExit("nothing to summarize")
 
     budget = "" if args.cost_limit is None else f", violation at d = {args.cost_limit:g}"
-    print(f"{args.mode} policy, mean +- 95% CI over seeds{budget}\n")
+    print(f"{args.model} model, {args.mode} policy, mean +- 95% CI over seeds{budget}\n")
     header = ["group", "seeds"] + [h for _, h, *_ in COLUMNS]
     header.append(f"steps to {args.threshold:.0%}")
     rows = [header]
 
     results = {}
     for label, run_dirs in groups.items():
-        result = summarize_group(run_dirs, args.mode, args.cost_limit, args.threshold)
+        result = summarize_group(run_dirs, args.mode, args.cost_limit, args.threshold, args.model)
         results[label] = result
         n_runs = len(result["runs"])
         stats = result["summary"]
@@ -225,6 +231,7 @@ def main():
         json.dump(
             {
                 "mode": args.mode,
+                "model": args.model,
                 "cost_limit": args.cost_limit,
                 "threshold": args.threshold,
                 "groups": results,

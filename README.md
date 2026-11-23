@@ -192,6 +192,32 @@ written to `runs/sb3_dqn_seed<seed>/` in the same format:
 python -m scripts.sb3_dqn_baseline --seed 0 --total-steps 500000
 ```
 
+### Fixed penalty sweep
+
+SB3 PPO and DQN on the tank env, trained on the reward r - beta * fuel_cost
+(`FuelPenalty` in `fuel_lander/envs/penalty.py`, a wrapper on top of `FuelWrapper`):
+
+```
+python -m scripts.train_sb3_penalty --algo ppo --beta 0.3 --seed 0
+python -m scripts.train_sb3_penalty --algo dqn --beta 0.3 --seed 0
+```
+
+- Defaults: tank 260, 2M steps for PPO (same settings as our PPO), 1M for DQN.
+  `--cost-limit` (default 70) is only used to report the violation rate.
+- The penalty is used for training only. Evaluation runs on the plain tank env and
+  `progress.csv` logs the return without the penalty, so returns are comparable across
+  beta values and with PPO-Lagrangian.
+- `eval.json` has the final model (sampled and greedy) and, under `best`, the best
+  checkpoint found during training. DQN's best checkpoint is picked with greedy actions.
+- Fixed-lambda PPO-Lagrangian (`--lambda-lr 0 --lambda-init 0.3`) is a cross-check for
+  beta = 0.3 with our own PPO.
+
+Compare the sweep (add `--model best` for the best checkpoints):
+
+```
+python -m scripts.summarize_runs "runs/sb3_ppo_beta0.1_seed*" "runs/sb3_ppo_beta0.3_seed*" "runs/sb3_ppo_beta1_seed*" --cost-limit 70 --plot
+```
+
 ### Budget calibration
 
 The budgets are meant to be about 40% / 70% / 100% of the fuel an unconstrained PPO agent

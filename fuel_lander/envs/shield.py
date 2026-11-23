@@ -103,7 +103,8 @@ def shield_action(obs, fuel_remaining, action, margin=0.2, mask_side="reserve"):
     if legs or fuel_remaining > reserve:
         return action, False, reserve
 
-    if must_brake(height, descent_speed, angle):
+    # upside down the main engine pushes the lander towards the ground, so it is not forced
+    if must_brake(height, descent_speed, angle) and math.cos(angle) > 0:
         return MAIN_ENGINE, True, reserve
     if action == MAIN_ENGINE:
         return NOOP, True, reserve

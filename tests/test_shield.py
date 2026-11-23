@@ -140,6 +140,17 @@ def test_low_fuel_forces_braking_when_due():
         assert shield_action(obs, fuel, action)[:2] == (MAIN_ENGINE, True)
 
 
+def test_main_engine_is_not_forced_upside_down():
+    # same state as above, but with the engine pointing up it would speed up the fall
+    obs = make_obs(1.0, 4.0, angle=2.5)
+    fuel = braking_fuel(1.0, 4.0, angle=2.5)
+    assert must_brake(1.0, 4.0, angle=2.5)
+    assert shield_action(obs, fuel, NOOP)[:2] == (NOOP, True)
+    assert shield_action(obs, fuel, MAIN_ENGINE)[:2] == (NOOP, True)
+    # lying on its side with the engine slightly downwards still counts as braking
+    assert shield_action(make_obs(1.0, 4.0, angle=1.5), fuel, NOOP)[:2] == (MAIN_ENGINE, True)
+
+
 def test_mask_side_modes():
     obs = make_obs(8.0, 1.0)
     need = braking_fuel(8.0, 1.0)

@@ -192,6 +192,11 @@ written to `runs/sb3_dqn_seed<seed>/` in the same format:
 python -m scripts.sb3_dqn_baseline --seed 0 --total-steps 500000
 ```
 
+DQN often reaches a good policy and then partly forgets it (2 of 5 seeds ended at 0-2%
+success after 500k steps), so the script tests the greedy policy every 25k steps and keeps
+the best checkpoint in `best_model.zip`. `eval.json` has the final model and, under `best`,
+the best one. Compare with `summarize_runs ... --mode greedy --model best`.
+
 ### Fixed penalty sweep
 
 SB3 PPO and DQN on the tank env, trained on the reward r - beta * fuel_cost

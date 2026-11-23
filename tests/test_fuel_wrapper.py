@@ -149,6 +149,10 @@ def test_invalid_arguments():
     with pytest.raises(ValueError):
         make_fuel_lander(capacity=-5)
     with pytest.raises(ValueError):
+        make_fuel_lander(capacity=float("inf"))
+    with pytest.raises(ValueError):
+        make_fuel_lander(capacity=float("nan"))
+    with pytest.raises(ValueError):
         FuelWrapper(gym.make("LunarLander-v3", continuous=True), capacity=100)
 
 

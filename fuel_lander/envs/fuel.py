@@ -53,8 +53,9 @@ class FuelWrapper(gym.Wrapper):
         space = env.action_space
         if not isinstance(space, gym.spaces.Discrete) or space.n != 4:
             raise ValueError("FuelWrapper needs the discrete LunarLander (4 actions)")
-        if not capacity > 0:
-            raise ValueError(f"capacity must be positive, got {capacity}")
+        # an infinite tank would put nan (inf / inf) in the observation
+        if not (capacity > 0 and np.isfinite(capacity)):
+            raise ValueError(f"capacity must be positive and finite, got {capacity}")
 
         self.capacity = float(capacity)
         self.observe_fuel = observe_fuel

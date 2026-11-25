@@ -6,6 +6,8 @@ from stable_baselines3.common.env_checker import check_env
 from fuel_lander.agents.ppo import PPO
 from fuel_lander.envs import fuel
 from fuel_lander.envs.fuel import MAIN_ENGINE, NOOP, FuelWrapper, make_fuel_lander
+from fuel_lander.envs.penalty import make_penalized_lander
+from fuel_lander.envs.shield import make_shielded_lander
 from fuel_lander.evaluation import episodes
 
 LEFT, RIGHT = fuel.SIDE_ENGINES
@@ -191,3 +193,127 @@ def test_run_episodes_counts_only_burned_fuel():
 def test_run_episodes_without_tank_counts_actions():
     stats = episodes.run_episodes(lambda obs: MAIN_ENGINE, gym.make("LunarLander-v3"), 2)
     np.testing.assert_array_equal(stats["fuel"], stats["length"])
+
+
+def land(env, seed=0):
+    """Lower the lander onto the pad at a slow constant speed until it stands on both legs."""
+    obs, _ = env.reset(seed=seed)
+    body = env.unwrapped.lander
+    while not (obs[6] and obs[7]):
+        body.linearVelocity = (0.0, -1.0)
+        body.angle, body.angularVelocity = 0.0, 0.0
+        obs, _, _, _, _ = env.step(NOOP)
+    for _ in range(20):  # let the legs settle
+        obs, _, terminated, _, _ = env.step(NOOP)
+        assert not terminated
+    assert fuel.standing_still(obs)
+    return obs
+
+
+def test_standing_still():
+    obs = np.zeros(9, dtype=np.float32)
+    assert not fuel.standing_still(obs)  # in the air
+    obs[6] = 1.0
+    assert not fuel.standing_still(obs)  # one leg
+    obs[7] = 1.0
+    assert fuel.standing_still(obs)
+    obs[2] = 0.06
+    assert not fuel.standing_still(obs)  # sliding
+    obs[2], obs[3] = 0.0, -0.06
+    assert not fuel.standing_still(obs)  # still coming down
+    obs[3] = -0.04
+    assert fuel.standing_still(obs)
+
+
+def test_cutoff_stops_the_engines_on_the_ground():
+    # a pilot that never stops firing: with the cutoff the lander goes to sleep on the pad
+    env = make_fuel_lander(capacity=200, cutoff=True)
+    land(env)
+    used = env.fuel_used
+    for _ in range(100):
+        _, _, terminated, _, info = env.step(MAIN_ENGINE)
+        assert info["engine_cutoff"]
+        assert info["fuel_cost"] == 0.0
+        assert not info["fuel_blocked"]  # that one is for the empty tank
+        if terminated:
+            break
+    assert terminated and not env.unwrapped.lander.awake
+    assert env.fuel_used == used
+
+
+def test_without_cutoff_the_same_pilot_burns_the_tank():
+    # off unless asked for, so results from before the cut-off can be reproduced
+    assert FuelWrapper(gym.make("LunarLander-v3"), capacity=200).cutoff is False
+    env = make_fuel_lander(capacity=200)
+    land(env)
+    for _ in range(100):
+        _, _, terminated, _, info = env.step(MAIN_ENGINE)
+        assert not info["engine_cutoff"]
+        if terminated:
+            break
+    assert env.fuel_used > 50
+
+
+def test_cutoff_changes_nothing_in_flight():
+    plain = make_fuel_lander(capacity=200)
+    cut = make_fuel_lander(capacity=200, cutoff=True)
+    plain.reset(seed=9)
+    cut.reset(seed=9)
+    rng = np.random.default_rng(0)
+    for _ in range(60):
+        action = int(rng.integers(4))
+        obs_p, reward_p, _, _, _ = plain.step(action)
+        obs_c, reward_c, _, _, info = cut.step(action)
+        np.testing.assert_array_equal(obs_c, obs_p)
+        assert reward_c == reward_p
+        assert not info["engine_cutoff"]
+
+
+def test_engines_work_again_when_the_lander_moves():
+    env = make_fuel_lander(capacity=200, cutoff=True)
+    land(env)
+    _, _, _, _, info = env.step(MAIN_ENGINE)
+    assert info["engine_cutoff"]
+
+    env.unwrapped.lander.linearVelocity = (1.0, 0.0)  # a push, it slides
+    _, _, _, _, info = env.step(NOOP)
+    _, _, _, _, info = env.step(MAIN_ENGINE)
+    assert not info["engine_cutoff"]
+    assert info["fuel_cost"] == 1.0
+
+
+def test_fuel_scale():
+    # default: the fraction of the tank
+    env = make_fuel_lander(capacity=260)
+    obs, _ = env.reset(seed=0)
+    assert obs[-1] == 1.0
+
+    # fixed scale: the same amount of fuel looks the same in every tank
+    big = make_fuel_lander(capacity=260, fuel_scale=100)
+    small = make_fuel_lander(capacity=100, fuel_scale=100)
+    assert big.observation_space.high[-1] == pytest.approx(2.6)
+    assert small.observation_space.high[-1] == 1.0
+    obs, _ = big.reset(seed=0)
+    assert obs[-1] == pytest.approx(2.6)
+    assert big.observation_space.contains(obs)
+    for _ in range(160):
+        obs, _, _, _, info = big.step(MAIN_ENGINE)
+    assert info["fuel_remaining"] == 100.0
+    assert obs[-1] == pytest.approx(1.0)
+    obs_small, _ = small.reset(seed=0)
+    assert obs_small[-1] == 1.0
+
+    with pytest.raises(ValueError):
+        make_fuel_lander(capacity=100, fuel_scale=0)
+    with pytest.raises(ValueError):
+        make_fuel_lander(capacity=100, fuel_scale=float("inf"))
+
+
+def test_options_reach_the_wrapped_envs():
+    for env in [
+        make_shielded_lander(capacity=100, cutoff=True, fuel_scale=50),
+        make_penalized_lander(100, beta=0.3, cutoff=True, fuel_scale=50),
+    ]:
+        assert env.get_wrapper_attr("cutoff") is True
+        obs, _ = env.reset(seed=0)
+        assert obs[-1] == pytest.approx(2.0)

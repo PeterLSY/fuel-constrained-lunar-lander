@@ -73,6 +73,40 @@ agent = PPO(lambda: make_fuel_lander(capacity=120), n_envs=16, seed=0)
   `fuel_remaining` and `fuel_blocked` (a firing action was replaced by a no-op this step).
 - `observe_fuel=False` keeps the 8-D observation, for the ablation without fuel information.
 - The reward is not changed.
+- `cutoff=True` turns the engines off while the lander stands still (both legs on the
+  ground, both velocities below 0.05 in observation units). Without it a trained agent
+  keeps firing on the pad until the tank is empty, and most of the fuel it uses is burned
+  after the landing. It is off by default so older results can be reproduced; use it for
+  all new runs. `info["engine_cutoff"]` is True on the steps it applies.
+- `fuel_scale=100` makes the fuel observation `fuel_remaining / 100` instead of the fraction
+  of the tank. The fraction generalizes better to other tank sizes, so this is only there
+  to reproduce that comparison.
+
+The checks behind these settings (cut-off, wind levels, fuel observation, shield settings)
+are in `docs/environment.md`.
+
+### Wind
+
+`fuel_lander/envs/wind.py` uses one number, the wind level, for both parts of gymnasium's
+wind model: `wind_power = level` and `turbulence_power = level / 10`.
+
+```python
+from fuel_lander.envs.wind import RandomWind, wind_kwargs
+
+env = make_fuel_lander(capacity=100, cutoff=True, **wind_kwargs(5))  # fixed level 5
+env = RandomWind(make_fuel_lander(capacity=100, cutoff=True), 0, 10)  # new level per episode
+# curriculum: the range widens from [0, 5] to [0, 15] over the first 60000 steps of this env
+env = RandomWind(
+    make_fuel_lander(capacity=100, cutoff=True), 0, 5, final_high=15, curriculum_steps=60_000
+)
+```
+
+- `wind_kwargs` also works with `make_shielded_lander` and `make_penalized_lander`.
+  `RandomWind` goes around any of them.
+- `curriculum_steps` counts the steps of one env. With `n_envs` parallel envs each one sees
+  `total_steps / n_envs` steps.
+- The level is not in the observation. It is in `info["wind_level"]`.
+- Test with a fixed level. The same seed gives the same terrain and start at every level.
 
 ### Shield
 
@@ -82,8 +116,8 @@ with every agent that takes a `make_env` function:
 ```python
 from fuel_lander.envs.shield import make_shielded_lander
 
-env = make_shielded_lander(capacity=120)  # same 9-D observation, same reward
-agent = PPOLagrangian(lambda: make_shielded_lander(capacity=260), cost_limit=120)
+env = make_shielded_lander(capacity=100, cutoff=True)  # same 9-D observation, same reward
+agent = PPOLagrangian(lambda: make_shielded_lander(capacity=100, cutoff=True), cost_limit=70)
 ```
 
 Every step it estimates the fuel a final braking burn needs from the current height and
@@ -98,26 +132,38 @@ agent's action is executed unchanged. Below it the shield is active:
 `info` has `shield_override` (the shield replaced the agent's action), `shield_action` (the
 action it passed on to the fuel wrapper), `shield_active` and `shield_reserve`.
 
+The defaults are `margin=0.1` and `brake_duty=0.95` (the share of frames the braking plan
+fires the main engine). They were tuned in Week 3 with a pilot in the loop: a more careful
+plan (`brake_duty=0.8`, the Week 2 value) lands softly even when the shield does the whole
+descent alone, but it takes over earlier and made good agents worse.
+
 To test it on trained agents (nothing is trained, the shield is only added at test time):
 
 ```
-python -m scripts.evaluate_shield "runs/ppo_tank260_seed*" --capacities 100 120 160 260
+python -m scripts.evaluate_shield "runs/ppo_tank100_seed*" --capacities 80 90 100 --cutoff --wind 5
 ```
 
-Three plain PPO agents trained with a 260 tank (1M steps), which burn the whole tank, flown
-with smaller tanks (100 sampled episodes each, no wind, default shield settings):
+It helps when an agent meets a tank that is tighter than the one it trained for, and does
+nothing otherwise. Success rate without -> with the shield, cut-off on, 3 agents per row,
+100 sampled episodes each:
 
-| tank | success without | success with shield | crash without | crash with shield |
-|---|---|---|---|---|
-| 100 | 0% | 56% | 100% | 34% |
-| 120 | 0% | 73% | 100% | 14% |
-| 160 | 36% | 96% | 64% | 2% |
-| 260 | 98% | 99% | 0% | 0% |
+| agents | test tank | success | crash after an empty tank |
+|---|---|---|---|
+| PPO trained on tank 100 at wind 5, tested at wind 5 | 100 | 83% -> 82% | 0% -> 0% |
+| | 90 | 83% -> 84% | 0% -> 1% |
+| | 80 | 49% -> 74% | 40% -> 3% |
+| PPO trained on tank 100 without wind, tested without | 80 | 83% -> 83% | 10% -> 3% |
+| PPO trained on tank 260 (Week 2), tested without wind | 120 | 1% -> 83% | 99% -> 5% |
+| | 100 | 0% -> 56% | 100% -> 9% |
 
-Limits of v1: the shield only controls the vertical speed. It does not steer to the pad or
-keep the lander upright, and it measures height from the pad, not from the terrain next to
-it. The braking plan takes about 65 units from the starting height, so with a tank of
-about 80 or less the shield is active from the first step.
+Training with the shield on made no clear difference (tank 80 at wind 5: 65% with, 67%
+without; tank 100: 87% with, 85% without), because an agent learns not to run dry on the
+tank it trains with. More in `docs/environment.md`.
+
+Limits: the shield only controls the vertical speed. It does not steer to the pad or keep
+the lander upright, and it measures height from the pad, not from the terrain next to it.
+The braking plan takes about 59 units from the starting height, so with a tank of about 65
+or less the shield is active from the first step.
 
 ## Layout
 
@@ -128,6 +174,7 @@ fuel_lander/
     evaluation/    evaluation loop, logging, plots
 scripts/           training / evaluation entry points (added as we go)
 tests/             unit tests
+docs/              results so far and the checks behind the environment settings
 ```
 
 Training outputs (models, logs, videos) go in `runs/`, which is not tracked.

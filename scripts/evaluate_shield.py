@@ -1,6 +1,7 @@
 """Evaluate trained from-scratch agents with and without the fuel-reserve shield.
 
     python -m scripts.evaluate_shield "runs/ppo_tank260_seed*" --capacities 80 100 120
+    python -m scripts.evaluate_shield "runs/ppo_tank100_seed*" --capacities 100 --cutoff --wind 5
 
 Arguments are run directories or glob patterns (quote them on Windows) that contain a
 model.pt from train_ppo or train_ppo_lagrangian. Every agent flies the same episodes
@@ -19,7 +20,8 @@ import torch
 
 from fuel_lander.agents.ppo import load_actor_critic
 from fuel_lander.envs.fuel import make_fuel_lander
-from fuel_lander.envs.shield import MASK_SIDE_MODES, FuelShield
+from fuel_lander.envs.shield import BRAKE_DUTY, MARGIN, MASK_SIDE_MODES, FuelShield
+from fuel_lander.envs.wind import wind_kwargs
 from fuel_lander.evaluation.episodes import landed_on_pad
 
 EVAL_SEED = 10_000
@@ -77,9 +79,11 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("runs", nargs="+", help="run directories or glob patterns")
     parser.add_argument("--capacities", type=float, nargs="+", default=[80, 100, 120, 160, 260])
-    parser.add_argument("--margin", type=float, default=0.2)
+    parser.add_argument("--margin", type=float, default=MARGIN)
+    parser.add_argument("--brake-duty", type=float, default=BRAKE_DUTY)
     parser.add_argument("--mask-side", choices=MASK_SIDE_MODES, default="reserve")
-    parser.add_argument("--wind-power", type=float, default=0.0)
+    parser.add_argument("--wind", type=float, default=0.0, help="wind level (envs/wind.py)")
+    parser.add_argument("--cutoff", action="store_true", help="engines off when standing still")
     parser.add_argument("--episodes", type=int, default=100, help="test episodes per agent")
     parser.add_argument("--greedy", action="store_true", help="most likely action, not sampled")
     parser.add_argument("--seed", type=int, default=EVAL_SEED, help="seed of the first episode")
@@ -93,20 +97,19 @@ def main():
     if not run_dirs:
         raise SystemExit("no run directories with a model.pt found")
 
-    env_kwargs = {}
-    if args.wind_power > 0:
-        env_kwargs = dict(enable_wind=True, wind_power=args.wind_power, turbulence_power=1.0)
-
     def make_env(capacity, shielded):
-        env = make_fuel_lander(capacity, **env_kwargs)
+        env = make_fuel_lander(capacity, cutoff=args.cutoff, **wind_kwargs(args.wind))
         if shielded:
-            env = FuelShield(env, margin=args.margin, mask_side=args.mask_side)
+            env = FuelShield(
+                env, margin=args.margin, mask_side=args.mask_side, brake_duty=args.brake_duty
+            )
         return env
 
     policy = "greedy" if args.greedy else "sampled"
     print(
         f"{len(run_dirs)} agents x {args.episodes} episodes, {policy} policy, "
-        f"wind {args.wind_power:g}, margin {args.margin:g}, mask_side {args.mask_side}\n"
+        f"wind {args.wind:g}, cutoff {'on' if args.cutoff else 'off'}, "
+        f"margin {args.margin:g}, brake duty {args.brake_duty:g}, mask_side {args.mask_side}\n"
     )
     print(
         f"{'tank':>5} {'shield':>7} | {'success':>7} {'landed':>7} {'crash':>6} {'dry crash':>9} "
@@ -149,8 +152,10 @@ def main():
                 "runs": run_dirs,
                 "episodes_per_agent": args.episodes,
                 "policy": policy,
-                "wind_power": args.wind_power,
+                "wind": args.wind,
+                "cutoff": args.cutoff,
                 "margin": args.margin,
+                "brake_duty": args.brake_duty,
                 "mask_side": args.mask_side,
                 "results": results,
             },

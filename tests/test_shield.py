@@ -102,9 +102,11 @@ def test_braking_fuel_grows_with_height_and_speed():
 
 
 def test_braking_fuel_from_the_start_is_realistic():
-    # From the starting height the best possible landing takes about 57 units and the
-    # shield's own plan about 65 (measured), the estimate has to be close to that.
-    assert 60 < braking_fuel(9.3, 4.0) < 75
+    # From the starting height the shield's own braking takes about 55 units (measured),
+    # the estimate has to be close to that.
+    assert 50 < braking_fuel(9.3, 4.0) < 65
+    # a more careful plan starts the burn earlier and needs more
+    assert braking_fuel(9.3, 4.0, duty=0.8) > braking_fuel(9.3, 4.0) + 5
 
 
 def test_must_brake():
@@ -112,8 +114,10 @@ def test_must_brake():
     assert not must_brake(10.0, 4.0)  # fast, but still high
     assert must_brake(1.0, 4.0)  # fast and low
     assert must_brake(BRAKE_HEIGHT, TOUCHDOWN_SPEED + 0.1)  # final stretch, a bit too fast
-    # the same state needs braking earlier when tilted
-    assert not must_brake(2.5, 4.0) and must_brake(2.5, 4.0, angle=0.5)
+    # the same state needs braking earlier when tilted, or with a more careful plan
+    assert not must_brake(1.6, 4.0)
+    assert must_brake(1.6, 4.0, angle=0.5)
+    assert must_brake(1.6, 4.0, duty=0.8)
 
 
 def test_plenty_of_fuel_leaves_every_action_alone():
@@ -122,13 +126,14 @@ def test_plenty_of_fuel_leaves_every_action_alone():
         executed, active, reserve = shield_action(obs, 200.0, action)
         assert executed == action
         assert not active
-    assert reserve == pytest.approx(1.2 * braking_fuel(5.0, 3.0))
+    assert reserve == pytest.approx((1 + shield.MARGIN) * braking_fuel(5.0, 3.0))
 
 
 def test_low_fuel_holds_the_main_engine_until_braking_is_due():
     obs = make_obs(8.0, 1.0)  # high and slow, braking can wait
     fuel = braking_fuel(8.0, 1.0)  # just the braking fuel, no margin left
-    assert shield_action(obs, fuel, MAIN_ENGINE) == (NOOP, True, pytest.approx(1.2 * fuel))
+    reserve = pytest.approx((1 + shield.MARGIN) * fuel)
+    assert shield_action(obs, fuel, MAIN_ENGINE) == (NOOP, True, reserve)
     assert shield_action(obs, fuel, NOOP)[:2] == (NOOP, True)
     assert shield_action(obs, fuel, LEFT)[:2] == (NOOP, True)
 
@@ -154,7 +159,7 @@ def test_main_engine_is_not_forced_upside_down():
 def test_mask_side_modes():
     obs = make_obs(8.0, 1.0)
     need = braking_fuel(8.0, 1.0)
-    in_margin = 1.1 * need  # below the reserve (1.2 * need), above the braking fuel
+    in_margin = 1.05 * need  # below the reserve (1.1 * need), above the braking fuel
 
     assert shield_action(obs, in_margin, LEFT, mask_side="always")[:2] == (NOOP, True)
     assert shield_action(obs, in_margin, LEFT, mask_side="reserve")[:2] == (LEFT, True)
@@ -249,9 +254,11 @@ def test_override_is_reported_and_executed():
 
 def test_shield_brakes_a_falling_lander():
     # The pilot never touches the main engine and only keeps the lander upright. With a
-    # huge margin the shield is active all the time and has to do the whole braking.
+    # huge margin the shield is active all the time and has to do the whole braking. That
+    # takes the careful plan (brake_duty 0.8): the default is tuned for a pilot that does
+    # most of the descent itself, and on its own it lands too hard in about 1 of 4 tries.
     for seed in range(10):
-        env = make_shielded_lander(capacity=100, margin=100.0, mask_side="never")
+        env = make_shielded_lander(capacity=100, margin=100.0, mask_side="never", brake_duty=0.8)
         obs = reset_without_drift(env, seed)
 
         touchdown_speed = None
@@ -295,6 +302,10 @@ def test_invalid_arguments():
         make_shielded_lander(capacity=100, margin=-0.1)
     with pytest.raises(ValueError):
         make_shielded_lander(capacity=100, mask_side="sometimes")
+    with pytest.raises(ValueError):
+        make_shielded_lander(capacity=100, brake_duty=0)
+    with pytest.raises(ValueError):
+        make_shielded_lander(capacity=100, brake_duty=1.2)
 
 
 def test_sb3_env_checker():

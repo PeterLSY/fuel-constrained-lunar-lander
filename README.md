@@ -218,17 +218,31 @@ python -m scripts.train_ppo_lagrangian --seed 0 --capacity 260 --cost-limit 120
 python -m scripts.train_ppo --seed 0 --capacity 260
 ```
 
+The setting of the main comparison (tank 100, cut-off on, wind level 5, d = 70):
+
+```
+python -m scripts.train_ppo_lagrangian --seed 0 --capacity 100 --cost-limit 70 --cutoff --wind 5 --total-steps 3000000
+python -m scripts.train_ppo --seed 0 --capacity 100 --cost-limit 70 --cutoff --wind 5 --total-steps 3000000
+```
+
+- `--cutoff` turns the engines off while the lander stands still and `--wind` sets the wind
+  level, see the Environment section. Both apply to training and to every evaluation.
 - `--capacity` is the tank (hard limit) and `--cost-limit` is the budget d for the expected
   fuel per episode. They are separate settings. With capacity equal to d the constraint can
   never be violated and lambda stays at 0.
 - `--lambda-lr` is the dual ascent step size (default 0.001). `--lambda-lr 0 --lambda-init 0.3`
   keeps lambda fixed, which works like a fixed penalty.
+- `--lambda-kp` and `--lambda-kd` switch on the PID update of lambda (Stooke et al., 2020).
+  `--lambda-lr` is then the integral gain, and `--cost-smoothing` averages the cost that
+  the P and D terms see. With both gains at 0 (the default) lambda follows dual ascent.
 - The final policy is evaluated twice, with sampled and with greedy actions. The constraint
   is learned for the sampled policy, the greedy one burns more fuel.
 - For plain PPO `--cost-limit` is optional and only used to report the violation rate.
-- `--shield` puts the fuel-reserve shield around the env (`--shield-margin`, default 0.2),
-  for training and for every evaluation. The agent learns from the action it sampled, so
-  for PPO the shield is part of the environment.
+- `--shield` puts the fuel-reserve shield around the env (`--shield-margin`, the default is
+  the shield's own, 0.1), for training and for every evaluation. The agent learns from the
+  action it sampled, so for PPO the shield is part of the environment.
+- Run directories are named after the settings, for example
+  `runs/ppo_lag_tank100_d70_cutoff_wind5_seed0/` or `runs/ppo_tank100_shield_cutoff_wind5_seed0/`.
 - Both scripts test the policy about every `--eval-every` steps (default 50000, 20 sampled
   episodes) and write `evaluations.csv`, like the SB3 scripts. `eval.json` has the same
   sampled / greedy sections, so `summarize_runs` reads our runs and the baselines in the
@@ -237,7 +251,7 @@ python -m scripts.train_ppo --seed 0 --capacity 260
 Return, fuel and lambda during training:
 
 ```
-python -m scripts.plot_lagrangian "runs/ppo_lag_d120_seed*" --cost-limit 120
+python -m scripts.plot_lagrangian "runs/ppo_lag_tank260_d120_seed*" --cost-limit 120
 ```
 
 SB3 DQN baseline on the original `LunarLander-v3` (rl-baselines3-zoo hyperparameters),
@@ -348,7 +362,7 @@ later than the multiples of `eval_every`.
 To compare groups of runs (mean +- 95% CI over seeds, `label=` is optional):
 
 ```
-python -m scripts.summarize_runs "runs/sb3_ppo_beta0.3_seed*" "lag d70=runs/ppo_lag_d70_seed*" --cost-limit 70 --mode sampled --plot
+python -m scripts.summarize_runs "runs/sb3_ppo_beta0.3_seed*" "lag d70=runs/ppo_lag_tank260_d70_seed*" --cost-limit 70 --mode sampled --plot
 ```
 
 It reads `eval.json` (sampled / greedy sections, or an older single summary, which counts as
@@ -356,3 +370,6 @@ greedy) and `evaluations.csv` where it exists, and writes `runs/summary.json` an
 `--plot`, `runs/summary_curves.png`. Metrics a run does not have are shown as `-`.
 
 Results so far (baselines, budget calibration, penalty sweep) are in `docs/results.md`.
+The from-scratch agents in the setting of the main comparison (PPO and PPO-Lagrangian with
+and without the shield, the step size and PID update of lambda, the budget d) are in
+`docs/lagrangian.md`.

@@ -1,6 +1,6 @@
 """Plot return, fuel and lambda during training, one line per run.
 
-    python -m scripts.plot_lagrangian "runs/ppo_lag_d120_seed*" --cost-limit 120
+    python -m scripts.plot_lagrangian "runs/ppo_lag_tank260_d120_seed*" --cost-limit 120
 
 Arguments are run directories or glob patterns (quote them on Windows). Plain PPO
 runs can be included as well, their lambda is drawn as 0. Saves

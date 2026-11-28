@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 import torch
 
 from fuel_lander.agents.ppo import PPO, load_actor_critic
@@ -37,6 +38,45 @@ def test_lambda_unchanged_without_finished_episodes():
     agent = make_agent(lambda_init=0.3)
     agent.update_lambda([])
     assert agent.lam == 0.3
+
+
+def test_without_p_and_d_terms_lambda_is_dual_ascent():
+    agent = make_agent(cost_limit=20, lambda_lr=0.01)
+    expected = 0.0
+    for cost in [30.0, 50.0, 5.0, 5.0, 5.0, 25.0]:
+        agent.update_lambda([cost])
+        expected = max(0.0, expected + 0.01 * (cost - 20))
+        assert agent.lam == pytest.approx(expected)
+        assert agent.lam == agent.lam_integral
+
+
+def test_proportional_term():
+    agent = make_agent(cost_limit=20, lambda_lr=0.01, lambda_kp=0.1)
+    agent.update_lambda([30.0])  # 10 over the limit: integral 0.1, P term 1.0
+    assert agent.lam == pytest.approx(1.1)
+    agent.update_lambda([20.0])  # at the limit the P term is gone, the integral stays
+    assert agent.lam == pytest.approx(0.1)
+    agent.update_lambda([15.0])  # 5 under: integral 0.05, P term -0.5, clipped at 0
+    assert agent.lam == 0.0
+    assert agent.lam_integral == pytest.approx(0.05)
+
+
+def test_derivative_term_only_acts_on_rising_cost():
+    agent = make_agent(cost_limit=20, lambda_lr=0.0, lambda_kd=0.1)
+    agent.update_lambda([30.0])  # first rollout, there is no earlier cost
+    assert agent.lam == 0.0
+    agent.update_lambda([40.0])  # up by 10
+    assert agent.lam == pytest.approx(1.0)
+    agent.update_lambda([35.0])  # going down
+    assert agent.lam == 0.0
+
+
+def test_cost_smoothing_for_p_term():
+    agent = make_agent(cost_limit=20, lambda_lr=0.0, lambda_kp=1.0, cost_smoothing=0.5)
+    agent.update_lambda([30.0])  # the first cost is used as it is
+    assert agent.lam == pytest.approx(10.0)
+    agent.update_lambda([50.0])  # the average moves halfway, to 40
+    assert agent.lam == pytest.approx(20.0)
 
 
 def test_policy_advantages_formula():

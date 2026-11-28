@@ -1,10 +1,93 @@
 # Results so far
 
-Baselines, budget calibration and the fixed-penalty sweep (Weeks 1 and 2). All numbers are
+Baselines, budget calibration and the fixed-penalty runs (Weeks 1 to 3). All numbers are
 from 100 test episodes per seed on seeds 10_000+, which are not used for training or for
 picking checkpoints. "Success" means at rest on the pad. Fuel counts 1 per main-engine frame
 and 0.1 per side-engine frame. Outputs are in `runs/` (not tracked), and the commands to
 reproduce them are at the end.
+
+The Week 3 sections come first. The Week 1 and 2 sections below them used a 260 tank, no
+wind and no engine cut-off, so their fuel numbers are not comparable with the main setting.
+
+## Main comparison: fixed penalty (Week 3)
+
+Main setting, agreed in Week 3: tank 100, engine cut-off on (`cutoff=True`), wind level 5,
+budget d = 70, 5 seeds, mean +- 95% CI over seeds. Training and evaluation use the same
+env; the penalty r - beta * fuel_cost is only in the training reward. Violation is the share
+of episodes that burned more than 70.
+
+PPO, 3M steps (like PPO-Lagrangian), final model. Sampled actions are the main result:
+
+| beta | success | return | fuel | violation | crash | out-of-fuel crash | steps to 70% |
+|---|---|---|---|---|---|---|---|
+| 0.1 | 90% +- 4% | 265 +- 10 | 82.5 +- 4.6 | 96% +- 2% | 6% +- 4% | 0% | 0.91M +- 0.28M |
+| 0.3 | 88% +- 6% | 259 +- 17 | 82.3 +- 5.1 | 93% +- 7% | 7% +- 6% | 0% | 0.90M +- 0.22M |
+| 1.0 | 85% +- 2% | 252 +- 6 | 77.9 +- 3.0 | 85% +- 12% | 11% +- 3% | 0% | 0.99M +- 0.55M |
+
+The same PPO agents with greedy actions:
+
+| beta | success | fuel | violation | out-of-fuel crash |
+|---|---|---|---|---|
+| 0.1 | 67% +- 48% | 97.4 +- 2.4 | 100% | 32% +- 48% |
+| 0.3 | 69% +- 33% | 97.1 +- 2.5 | 99% | 27% +- 37% |
+| 1.0 | 93% +- 4% | 93.7 +- 4.4 | 99% | 3% +- 4% |
+
+DQN, 1M steps, greedy actions (DQN's sampled actions are epsilon-greedy):
+
+| beta | success, best checkpoint | fuel | violation | crash | out-of-fuel crash | success, final model |
+|---|---|---|---|---|---|---|
+| 0.1 | 27% +- 34% | 52.5 +- 51.0 | 49% +- 57% | 62% +- 45% | 7% +- 11% | 0% |
+| 0.3 | 20% +- 19% | 91.1 +- 14.4 | 90% +- 23% | 75% +- 23% | 53% +- 53% | 0% |
+| 1.0 | 10% +- 17% | 89.6 +- 18.8 | 85% +- 33% | 81% +- 28% | 55% +- 51% | 0% |
+
+PPO-Lagrangian and the shield variants go in the same table once they are run at this
+setting.
+
+- No fixed penalty meets d = 70. PPO stays at 78-83 fuel and 85-96% of the episodes go over
+  70. On this tank beta is a weak lever: going from 0.1 to 1.0 saves about 5 fuel and costs
+  about 5 points of success (90% to 85%), with more crashes (6% to 11%). On the 260 tank
+  (Week 2) the same change cut fuel from about 255 to 80, so here the tank, not the penalty,
+  is what limits the fuel.
+- The sampled PPO policies never run out of fuel. Their failures are crashes and landings
+  next to the pad.
+- Greedy actions burn almost the whole tank (94-97 of 100). At beta 0.1 and 0.3 that ends in
+  an out-of-fuel crash in about 30% of the episodes, with a large spread between seeds (8% to
+  97% success). This supports sampled actions as the main PPO result.
+- PPO reaches 70% success (sampled, during training) after 0.9-1.0M steps for every beta.
+- DQN does not learn this setting. Not one seed reaches 70% success at any point; the best
+  checkpoints land 0-63% of the time (per seed) and every final model 0%. Its greedy policy
+  swings between hovering until the tank is empty and barely braking at all.
+- DQN learns when only one of the two difficulties is there. One extra run each (beta 0.3,
+  seed 0, best checkpoint, greedy): tank 100 without wind 62% success on 86 fuel, tank 260
+  at wind 5 63% on 94 fuel. With the 260 tank, no wind and no cut-off (Week 2) the two
+  beta 0.3 seeds reached 87% and 13%.
+  The tight tank together with the wind is what breaks it: there is little room between
+  running dry and landing too hard, and DQN keeps overshooting from one to the other.
+  These two runs are single seeds, so they show the direction, not the size of the effect.
+
+## Budget calibration with the cut-off (Week 3)
+
+The Week 1 calibration was done without the cut-off. Two checks:
+
+- The Week 1 agents (trained on LunarLander without a tank) burn the same with the cut-off
+  added at test time: 175.2 +- 18.7 instead of 175.3, same 99% success. They do not keep
+  firing after landing. The ground burn only shows up in agents trained with a tank.
+- 5 new SB3 PPO agents trained with the cut-off and no fuel limit (1M steps, like Week 1):
+
+| wind level | actions | success | mean fuel | suggested for 40 / 70 / 100% |
+|---|---|---|---|---|
+| 0 | greedy | 99% +- 1% | 140.1 +- 10.9 | 56 / 98 / 140 |
+| 0 | sampled | 97% +- 3% | 107.2 +- 5.9 | 43 / 75 / 107 |
+| 5 | greedy | 93% +- 5% | 142.7 +- 10.9 | 57 / 100 / 143 |
+| 5 | sampled | 80% +- 7% | 107.7 +- 7.9 | 43 / 75 / 108 |
+
+- Trained with the cut-off, the same PPO burns less: 140 instead of 175 (greedy). The
+  training setup is the same apart from the cut-off; we have not looked into why.
+- Sampled actions burn about 25% less than greedy ones, and sampled is the main evaluation.
+  Measured that way, tank 100 is 93% of what an unconstrained agent uses, so it is close to
+  the "loose" level, and d = 70 is 65%, close to the "medium" target. This matches what the
+  team saw: tank 100 hardly binds, d = 70 does.
+- Wind 5 does not change the fuel, it lowers the success rate (97% to 80% sampled).
 
 ## Baselines on the original LunarLander-v3
 
@@ -25,7 +108,7 @@ No tank and no wind. 5 seeds, mean +- 95% CI over seeds.
 - The Nov 15 DQN runs (`runs/sb3_dqn_nov15_seed*`) had no checkpoints. The rerun with the
   same seeds gives exactly the same final models, so the training is reproducible.
 
-## Budget calibration
+## Budget calibration (Week 1)
 
 The proposal sets the budgets at about 40% / 70% / 100% of the fuel an unconstrained agent
 burns. Measured on the 5 PPO agents above (greedy actions):
@@ -40,7 +123,7 @@ burns. Measured on the 5 PPO agents above (greedy actions):
 - PPO trained with a 260 tank behaves differently: it burns almost the whole tank (about
   258, see the beta = 0.1 rows below). Fuel use depends on the tank as much as on the task.
 
-## Fixed penalty sweep
+## Fixed penalty sweep (Week 2)
 
 SB3 PPO and DQN trained on the tank env (capacity 260, no wind) with reward
 r - beta * fuel_cost. Evaluation is on the same env without the penalty, and the violation
@@ -79,17 +162,40 @@ Steps to 70% use the sampled policy for PPO and the greedy one for DQN.
 
 ## Open questions for the team
 
-- Budgets: the 40 / 70 / 100% targets give about 70 / 125 / 175. With a 260 tank, PPO at
-  beta >= 0.3 mostly ends up at 80-110 fuel, so d = 125 or 175 would hardly be a constraint
-  for it. d = 70 is.
-- Tank size: 260 is favored. With it, plain PPO uses the whole tank, so a constraint is needed
-  for any budget below 260.
-- More seeds: 2 seeds per beta is enough to see the trend, not for confidence intervals.
-- Sampled or greedy as the main result: PPO-Lagrangian learns the constraint for the sampled
-  policy. In the sweep greedy PPO burned 8-19 more fuel than sampled (except the beta = 0.3
-  seed whose sampled policy fails). DQN's main result is greedy.
+Settled in Week 3: tank 100, cut-off on, wind level 5, d = 70, sampled actions as the main
+result for PPO (greedy best checkpoint for DQN), 5 seeds. Still open:
+
+- The 3 budgets for the generalization grid. Calibrated on sampled actions with the
+  cut-off, 40 / 70 / 100% are about 43 / 75 / 107. The proposal's 100 / 180 / 260 are all
+  above what an unconstrained agent uses.
+- DQN: report it as failing at the main setting (with the two single-factor runs as the
+  explanation), or also train it longer or with other settings. The proposal does not need
+  more than a baseline.
 
 ## Reproducing
+
+Week 3 (seeds 0-4, beta in 0.1 0.3 1):
+
+```
+# main comparison
+python -m scripts.train_sb3_penalty --algo ppo --beta 0.3 --seed 0 --capacity 100 --cutoff --wind 5 --total-steps 3000000
+python -m scripts.train_sb3_penalty --algo dqn --beta 0.3 --seed 0 --capacity 100 --cutoff --wind 5
+
+# DQN with one difficulty at a time (seed 0 only)
+python -m scripts.train_sb3_penalty --algo dqn --beta 0.3 --seed 0 --capacity 100 --cutoff
+python -m scripts.train_sb3_penalty --algo dqn --beta 0.3 --seed 0 --cutoff --wind 5
+
+# calibration with the cut-off
+python -m scripts.sb3_ppo_reference --seed 0 --cutoff
+python -m scripts.calibrate_budgets --cutoff                    # Week 1 agents, cut-off at test time
+python -m scripts.calibrate_budgets --agents "runs/sb3_ppo_cutoff_seed*" --cutoff --wind 5 --mode sampled
+
+# tables
+python -m scripts.summarize_runs "runs/sb3_ppo_beta0.1_tank100_cutoff_wind5_seed*" "runs/sb3_ppo_beta0.3_tank100_cutoff_wind5_seed*" "runs/sb3_ppo_beta1_tank100_cutoff_wind5_seed*" --cost-limit 70
+python -m scripts.summarize_runs "runs/sb3_dqn_beta0.1_tank100_cutoff_wind5_seed*" "runs/sb3_dqn_beta0.3_tank100_cutoff_wind5_seed*" "runs/sb3_dqn_beta1_tank100_cutoff_wind5_seed*" --cost-limit 70 --mode greedy --model best
+```
+
+Weeks 1 and 2:
 
 ```
 # baselines (5 seeds each)

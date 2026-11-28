@@ -6,6 +6,7 @@ import torch
 
 from fuel_lander.agents.ppo import PPO
 from fuel_lander.envs.fuel import make_fuel_lander
+from fuel_lander.envs.shield import MARGIN
 from fuel_lander.evaluation.callbacks import EVAL_COLUMNS
 from fuel_lander.evaluation.periodic import PeriodicEval
 from fuel_lander.evaluation.stats import read_evaluations
@@ -103,12 +104,59 @@ def test_shield_option(tmp_path):
         with open(out / "eval.json") as f:
             results = json.load(f)
         assert results["shield"] is True
-        assert results["shield_margin"] == 0.2
+        assert results["shield_margin"] == MARGIN  # the shield's own default
         assert results["sampled"]["n_episodes"] == 2
 
     # there is nothing to shield without a tank
     with pytest.raises(SystemExit):
         train_ppo.main(["--shield", "--out-dir", str(tmp_path / "no_tank")])
+
+
+def test_cutoff_and_wind_options(tmp_path):
+    short_run = ["--total-steps", "1024", "--n-envs", "1", "--eval-episodes", "2",
+                 "--capacity", "100", "--cost-limit", "70", "--cutoff", "--wind", "5"]  # fmt: skip
+    runs = {
+        tmp_path / "ppo_lag_tank100_d70_cutoff_wind5_seed0": train_ppo_lagrangian,
+        tmp_path / "ppo_tank100_cutoff_wind5_seed0": train_ppo,
+    }
+    for out, script in runs.items():
+        script.main(short_run + ["--out-dir", str(out)])
+        with open(out / "eval.json") as f:
+            results = json.load(f)
+        assert results["cutoff"] is True
+        assert results["wind"] == 5
+
+    # the cut-off is part of the fuel wrapper
+    with pytest.raises(SystemExit):
+        train_ppo.main(["--cutoff", "--out-dir", str(tmp_path / "no_tank")])
+
+
+def test_default_run_names(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    short_run = ["--total-steps", "1024", "--n-envs", "1", "--eval-episodes", "2",
+                 "--capacity", "100", "--cost-limit", "70", "--cutoff", "--wind", "5"]  # fmt: skip
+    train_ppo_lagrangian.main(short_run + ["--shield", "--lambda-kp", "0.02"])
+    train_ppo.main(short_run)
+    names = sorted(p.name for p in (tmp_path / "runs").iterdir())
+    assert names == [
+        "ppo_lag_tank100_d70_pid_shield_cutoff_wind5_seed0",
+        "ppo_tank100_cutoff_wind5_seed0",
+    ]
+
+
+def test_pid_options(tmp_path):
+    out = tmp_path / "ppo_lag_d70_pid_seed0"
+    train_ppo_lagrangian.main(
+        ["--total-steps", "1024", "--n-envs", "1", "--eval-episodes", "2", "--cost-limit", "70",
+         "--lambda-kp", "0.02", "--lambda-kd", "0.05", "--cost-smoothing", "0.5",
+         "--out-dir", str(out)]
+    )  # fmt: skip
+    with open(out / "eval.json") as f:
+        results = json.load(f)
+    assert results["lambda_kp"] == 0.02
+    assert results["lambda_kd"] == 0.05
+    assert results["cost_smoothing"] == 0.5
+    assert results["final_lambda"] >= 0.0
 
 
 def test_train_ppo_without_tank(tmp_path):

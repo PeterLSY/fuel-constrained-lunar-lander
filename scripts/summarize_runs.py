@@ -1,7 +1,7 @@
 """Summarize trained runs: one row per group of seeds, mean +- 95% CI over seeds.
 
-    python -m scripts.summarize_runs "runs/sb3_ppo_beta0.3_seed*" "runs/ppo_lag_d70_seed*"
-    python -m scripts.summarize_runs "lag 70=runs/ppo_lag_d70_seed*" --cost-limit 70 --plot
+    python -m scripts.summarize_runs "runs/sb3_ppo_beta0.3_seed*" "runs/ppo_lag_tank260_d70_seed*"
+    python -m scripts.summarize_runs "lag 70=runs/ppo_lag_tank260_d70_seed*" --cost-limit 70 --plot
 
 Each argument is a glob pattern (quote it on Windows), optionally prefixed with a label
 and "=". Every run directory needs an eval.json. Formats that are understood:

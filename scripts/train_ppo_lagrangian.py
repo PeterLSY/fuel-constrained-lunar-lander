@@ -16,8 +16,12 @@ gain), see fuel_lander/agents/ppo_lagrangian.py.
 --cutoff turns the engines off while the lander stands still and --wind sets the wind
 level (fuel_lander/envs/wind.py). Both apply to training and to every evaluation.
 
-Writes to runs/ppo_lag_tank<capacity>_d<cost-limit>_seed<seed>/, with _pid, _shield,
-_cutoff and _wind<level> in the name when those are used:
+    python -m scripts.train_ppo_lagrangian --seed 0 --cost-limit 70 --lambda-lr 0 --lambda-init 2
+
+--lambda-lr 0 keeps lambda at --lambda-init, which is PPO with a fixed penalty.
+
+Writes to runs/ppo_lag_tank<capacity>_d<cost-limit>_seed<seed>/, with _fixed<lambda>, _pid,
+_shield, _cutoff and _wind<level> in the name when those are used:
     progress.csv      training curve (return, fuel per episode, lambda)
     evaluations.csv   success rate etc. about every --eval-every steps (PeriodicEval)
     model.pt          final model
@@ -66,6 +70,9 @@ def main(argv=None):
     torch.set_num_threads(1)
 
     name = f"ppo_lag_tank{args.capacity:g}_d{args.cost_limit:g}"
+    if args.lambda_lr == 0:
+        # lambda never changes, keep these runs apart from the ones that learn it
+        name += f"_fixed{args.lambda_init:g}"
     if args.lambda_kp > 0 or args.lambda_kd > 0:
         name += "_pid"
     if args.shield:

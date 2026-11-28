@@ -136,12 +136,17 @@ def test_default_run_names(tmp_path, monkeypatch):
     short_run = ["--total-steps", "1024", "--n-envs", "1", "--eval-episodes", "2",
                  "--capacity", "100", "--cost-limit", "70", "--cutoff", "--wind", "5"]  # fmt: skip
     train_ppo_lagrangian.main(short_run + ["--shield", "--lambda-kp", "0.02"])
+    # a fixed lambda must not land in the directory of a run that learns it
+    train_ppo_lagrangian.main(short_run + ["--lambda-lr", "0", "--lambda-init", "2"])
     train_ppo.main(short_run)
     names = sorted(p.name for p in (tmp_path / "runs").iterdir())
     assert names == [
+        "ppo_lag_tank100_d70_fixed2_cutoff_wind5_seed0",
         "ppo_lag_tank100_d70_pid_shield_cutoff_wind5_seed0",
         "ppo_tank100_cutoff_wind5_seed0",
     ]
+    with open(tmp_path / "runs" / names[0] / "eval.json") as f:
+        assert json.load(f)["final_lambda"] == 2.0
 
 
 def test_pid_options(tmp_path):

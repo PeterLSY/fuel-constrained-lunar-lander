@@ -231,7 +231,8 @@ python -m scripts.train_ppo --seed 0 --capacity 100 --cost-limit 70 --cutoff --w
   fuel per episode. They are separate settings. With capacity equal to d the constraint can
   never be violated and lambda stays at 0.
 - `--lambda-lr` is the dual ascent step size (default 0.001). `--lambda-lr 0 --lambda-init 0.3`
-  keeps lambda fixed, which works like a fixed penalty.
+  keeps lambda fixed, which works like a fixed penalty. These runs get `_fixed0.3` in the
+  directory name.
 - `--lambda-kp` and `--lambda-kd` switch on the PID update of lambda (Stooke et al., 2020).
   `--lambda-lr` is then the integral gain, and `--cost-smoothing` averages the cost that
   the P and D terms see. With both gains at 0 (the default) lambda follows dual ascent.
@@ -371,5 +372,6 @@ greedy) and `evaluations.csv` where it exists, and writes `runs/summary.json` an
 
 Results so far (baselines, budget calibration, penalty sweep) are in `docs/results.md`.
 The from-scratch agents in the setting of the main comparison (PPO and PPO-Lagrangian with
-and without the shield on tanks of 100 and 80, the shield margin, the step size and PID
-update of lambda, the budget d) are in `docs/lagrangian.md`.
+and without the shield on tanks of 100 and 80, the shield margin, the learned lambda against
+a fixed one, the step size and PID update of lambda, the budget d) are in
+`docs/lagrangian.md`.

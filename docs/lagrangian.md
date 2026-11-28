@@ -2,7 +2,8 @@
 
 From-scratch PPO and PPO-Lagrangian in the setting of the main comparison: tank 100, engine
 cut-off on, wind level 5, budget d = 70 for the expected fuel per episode. The same four
-agents were also trained on a tank of 80. All runs are 3M steps with 16 envs. Results are
+agents were also trained on a tank of 80, and PPO-Lagrangian with lambda fixed instead of
+learned. All runs are 3M steps with 16 envs. Results are
 from 100 test episodes per seed on seeds 10000+, with sampled actions unless it says greedy,
 given as mean +- 95% CI over seeds. "Success" means at rest on the pad. The environment
 settings themselves are explained in `docs/environment.md`.
@@ -167,6 +168,39 @@ seeds 0-2, test seeds 10000+):
 Training gives the same answer as the test-time check: 0.05 and 0.1 can not be told apart
 with 3 seeds, 0.2 is worse (58% against 71-80%).
 
+## Learned lambda against a fixed one (5 seeds)
+
+The same agent with lambda held at a fixed value (`--lambda-lr 0 --lambda-init <value>`),
+which is PPO with a fixed penalty of lambda per unit of fuel. Main setting, tank 100.
+
+| lambda | success | return | fuel | episodes over d | crash | steps to 70% | greedy success |
+|---|---|---|---|---|---|---|---|
+| 0 (PPO) | 91% +- 4% | 268 +- 3 | 83.6 +- 1.6 | 97% | 4% | 1.05M +- 0.24M | 81% +- 8% |
+| fixed at 1 | 81% +- 3% | 240 +- 11 | 77.5 +- 4.8 | 85% | 14% | 1.05M +- 0.26M | 85% +- 12% |
+| fixed at 2 | 65% +- 27% | 217 +- 52 | 70.3 +- 4.6 | 47% | 19% | 2.21M +- 1.14M (3 of 5 seeds) | 69% +- 32% |
+| fixed at 3 | 0% | -58 +- 6 | 14.8 +- 1.8 | 0% | 100% | never | 0% |
+| learned, ends at 1.7 - 2.5 | 78% +- 4% | 234 +- 10 | 71.5 +- 2.1 | 61% | 17% | 1.01M +- 0.21M | 90% +- 5% |
+
+- A fixed penalty can reach the budget: with lambda = 2 the fuel ends at 70.3. But the value
+  has to be found by a sweep and the range that works is narrow. 1 is too small (77.5 fuel).
+  3 is too big, the agent never learns to land: it hardly fires (15 fuel) and every episode
+  is a crash.
+- At 2 the agent learns to land, but slowly. In the first 0.5M steps no seed lands at all,
+  only 3 of the 5 seeds get to 70% success during training, after 2.2M steps on average, and
+  one seed is still at 26% after 3M. The other four end at 72-79%, like the learned lambda
+  (73-81%). The slow seeds are still improving at 3M steps, so this is a difference in
+  learning speed, we do not know if it stays with more steps.
+- The learned lambda starts at 0. The agent first learns to land as fast as PPO (1.0M steps
+  to 70%) and the price of fuel goes up after that. It ends at about the same fuel as the
+  fixed 2, without a sweep and with all 5 seeds at 73-81% success.
+- The order matters more than the value. With step size 0.003 the learned lambda goes up to
+  3.1-3.9 (next table) and those agents still land 66% of the time. A lambda of 3 from the
+  first step gives 0%.
+- Cross-check with the SB3 penalty runs in `docs/results.md`: lambda fixed at 1 with our PPO
+  gives 81% success, 77.5 fuel, 85% of the episodes over d and 1.05M steps to 70%. SB3 PPO
+  with beta = 1.0 gives 85%, 77.9, 85% and 0.99M. Fuel, violations and learning speed
+  agree, our success rate is 4 points lower.
+
 ## Step size and PID update of lambda (3 seeds)
 
 | update of lambda | success | fuel | fuel in training, last 0.5M steps | final lambda |
@@ -219,8 +253,12 @@ python -m scripts.train_ppo_lagrangian --seed 0 --capacity 100 --cost-limit 70 -
 python -m scripts.train_ppo_lagrangian --seed 0 --capacity 100 --cost-limit 70 --cutoff --wind 5 --total-steps 3000000 --lambda-lr 0.003
 python -m scripts.train_ppo_lagrangian --seed 0 --capacity 100 --cost-limit 70 --cutoff --wind 5 --total-steps 3000000 --lambda-kp 0.02
 
+# fixed lambda (seeds 0-4, values 1 2 3), goes to runs/ppo_lag_tank100_d70_fixed2_cutoff_wind5_seed0
+python -m scripts.train_ppo_lagrangian --seed 0 --capacity 100 --cost-limit 70 --cutoff --wind 5 --total-steps 3000000 --lambda-lr 0 --lambda-init 2
+
 # tables
 python -m scripts.summarize_runs "runs/ppo_tank100_cutoff_wind5_seed*" "runs/ppo_tank100_shield_cutoff_wind5_seed*" "runs/ppo_lag_tank100_d70_cutoff_wind5_seed*" "runs/ppo_lag_tank100_d70_shield_cutoff_wind5_seed*" --cost-limit 70
+python -m scripts.summarize_runs "runs/ppo_lag_tank100_d70_fixed1_cutoff_wind5_seed*" "runs/ppo_lag_tank100_d70_fixed2_cutoff_wind5_seed*" "runs/ppo_lag_tank100_d70_fixed3_cutoff_wind5_seed*" --cost-limit 70
 
 # shield margin at test time, one call per margin (add --greedy for the greedy tables)
 python -m scripts.evaluate_shield "runs/ppo_lag_tank100_d70_cutoff_wind5_seed*" --capacities 100 90 80 --cutoff --wind 5 --seed 20000 --margin 0.2

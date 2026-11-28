@@ -1,13 +1,13 @@
 # PPO-Lagrangian results (Week 3)
 
 From-scratch PPO and PPO-Lagrangian in the setting of the main comparison: tank 100, engine
-cut-off on, wind level 5, budget d = 70 for the expected fuel per episode. All runs are 3M
-steps with 16 envs. Results are from 100 test episodes per seed on seeds 10000+, with
-sampled actions unless it says greedy, given as mean +- 95% CI over seeds. "Success" means
-at rest on the pad. The environment settings themselves are explained in
-`docs/environment.md`.
+cut-off on, wind level 5, budget d = 70 for the expected fuel per episode. The same four
+agents were also trained on a tank of 80. All runs are 3M steps with 16 envs. Results are
+from 100 test episodes per seed on seeds 10000+, with sampled actions unless it says greedy,
+given as mean +- 95% CI over seeds. "Success" means at rest on the pad. The environment
+settings themselves are explained in `docs/environment.md`.
 
-## Main comparison (5 seeds)
+## Main comparison, tank 100 (5 seeds)
 
 | agent | success | return | fuel | episodes over d | crash | out-of-fuel crash | steps to 70% |
 |---|---|---|---|---|---|---|---|
@@ -44,6 +44,128 @@ far more fuel than with sampled actions and PPO-Lagrangian is well over its budg
 budget only holds for the policy that was trained, the sampled one. Greedy PPO empties the
 tank in the air in 16% of the episodes, and this is the one place where the shield helps
 (81% to 94%). Sampled actions should be the main result.
+
+## Tank 80 (5 seeds)
+
+The same four agents, trained and tested on a tank of 80. Everything else is as above.
+
+| agent | success | return | fuel | episodes over d | crash | out-of-fuel crash | steps to 70% |
+|---|---|---|---|---|---|---|---|
+| PPO | 77% +- 8% | 243 +- 19 | 74.8 +- 1.6 | 84% | 11% | 2% | 1.91M +- 0.77M |
+| PPO + shield | 77% +- 2% | 226 +- 18 | 77.8 +- 0.7 | 93% | 14% | 4% | 1.74M +- 0.33M |
+| PPO-Lagrangian | 78% +- 5% | 239 +- 7 | 72.7 +- 3.0 | 70% | 13% | 1% | 1.73M +- 0.71M |
+| PPO-Lagrangian + shield | 74% +- 8% | 223 +- 23 | 76.6 +- 2.4 | 88% | 15% | 3% | 1.37M +- 0.22M |
+
+- On this tank the four agents can not be told apart (74-78% success). The tank does the
+  work of the constraint: PPO alone is already down to 74.8 fuel, and d = 70 takes off
+  another 2 units, which is inside the CI.
+- Going from tank 100 to 80 costs PPO 14 points of success (91% to 77%) and PPO-Lagrangian
+  nothing (78% on both). PPO-Lagrangian already flew on about 72 units.
+- Lambda only gets to 0.7-1.0 here (1.7-2.5 on tank 100) and is still rising after 3M steps.
+  The fuel starts a few units over the budget, so the steps of the dual ascent are small.
+  The budget is not reached: 72.7 in the test, 72.8 in training.
+- Out-of-fuel crashes stay at 1-4%. As on tank 100, an agent does not run dry on the tank it
+  trained with.
+- Agents trained with the shield use 3-4 units more fuel (77.8 instead of 74.8, 76.6 instead
+  of 72.7), and they still do when the shield is taken away in the test (78.1 and 76.2). For
+  PPO-Lagrangian that is further over the budget, with a higher lambda (1.1-1.3). On tank 100
+  there is no clear difference (84.9 and 83.6, 72.1 and 71.5). There the shield is active in
+  under 1% of the steps, on tank 80 in 7%.
+- All agents need 1.5 to 2 times as many steps to get to 70% success as on tank 100.
+
+Greedy actions:
+
+| agent | success | fuel | out-of-fuel crash |
+|---|---|---|---|
+| PPO | 27% +- 23% | 79.5 | 69% |
+| PPO + shield | 75% +- 3% | 78.6 | 11% |
+| PPO-Lagrangian | 55% +- 25% | 79.2 | 38% |
+| PPO-Lagrangian + shield | 76% +- 2% | 79.1 | 10% |
+
+With greedy actions every agent uses the whole tank. Without a shield 69% of the PPO
+episodes and 38% of the PPO-Lagrangian episodes end in a crash after an empty tank. Here the
+shield decides the result: 27% to 75% for PPO and 55% to 76% for PPO-Lagrangian, and the
+seeds agree much better (CI of 2-3 points instead of 23-25).
+
+So the two tanks show different things. On tank 100 the agents differ in fuel and success
+with sampled actions, which is the trade-off of the constraint. On tank 80 they only differ
+with greedy actions, by having a shield or not.
+
+## Shield margin (5 agents per column)
+
+The shield becomes active when the fuel left is at most (1 + margin) times the fuel of its
+braking plan. `docs/environment.md` has the tuning on PPO agents with sampled actions. This
+is the same check for PPO-Lagrangian and for greedy actions, on the agents of the two
+comparisons above that were trained without a shield. The shield is only added in the test
+(`scripts/evaluate_shield.py`), brake duty 0.95, wind level 5, cut-off on.
+
+These tables use test seeds 20000+, another set of episodes than the tables above. This set
+is harder: the tank-100 agents get 86% and 73% here without a shield, and 91% and 77% with
+the same script on seeds 10000+. Cells are success rate (out-of-fuel crash). The CI over the
+5 agents is under 10 points in most cells and up to 35 where the agents run dry.
+
+Agents trained on tank 100, sampled actions:
+
+| margin | PPO, tank 100 | PPO, tank 90 | PPO, tank 80 | PPO-Lag, tank 100 | PPO-Lag, tank 90 | PPO-Lag, tank 80 |
+|---|---|---|---|---|---|---|
+| no shield | 86% (0%) | 88% (0%) | 46% (44%) | 73% (1%) | 74% (1%) | 77% (2%) |
+| 0 | 87% (0%) | 86% (1%) | 75% (10%) | 72% (0%) | 75% (1%) | 75% (3%) |
+| 0.05 | 87% (0%) | 85% (1%) | 77% (6%) | 75% (0%) | 74% (1%) | 72% (3%) |
+| 0.1 (default) | 88% (0%) | 84% (1%) | 75% (3%) | 71% (0%) | 71% (1%) | 73% (2%) |
+| 0.2 | 85% (0%) | 81% (1%) | 62% (2%) | 73% (1%) | 72% (1%) | 67% (2%) |
+| 0.3 | 83% (0%) | 76% (0%) | 45% (1%) | 72% (0%) | 71% (1%) | 52% (0%) |
+
+Agents trained on tank 100, greedy actions:
+
+| margin | PPO, tank 100 | PPO, tank 90 | PPO, tank 80 | PPO-Lag, tank 100 | PPO-Lag, tank 90 | PPO-Lag, tank 80 |
+|---|---|---|---|---|---|---|
+| no shield | 87% (9%) | 6% (92%) | 0% (99%) | 88% (0%) | 78% (13%) | 22% (74%) |
+| 0 | 92% (3%) | 74% (20%) | 71% (16%) | 88% (0%) | 85% (6%) | 74% (16%) |
+| 0.05 | 92% (3%) | 81% (12%) | 76% (8%) | 88% (0%) | 85% (5%) | 75% (11%) |
+| 0.1 (default) | 92% (2%) | 83% (7%) | 76% (5%) | 88% (0%) | 84% (4%) | 75% (8%) |
+| 0.2 | 91% (2%) | 83% (3%) | 64% (1%) | 87% (0%) | 81% (3%) | 71% (3%) |
+| 0.3 | 89% (1%) | 78% (2%) | 45% (2%) | 86% (0%) | 78% (2%) | 57% (1%) |
+
+Agents trained on tank 80:
+
+| margin | PPO sampled, tank 80 | PPO sampled, tank 70 | PPO-Lag sampled, tank 80 | PPO-Lag sampled, tank 70 | PPO greedy, tank 80 | PPO greedy, tank 70 | PPO-Lag greedy, tank 80 | PPO-Lag greedy, tank 70 |
+|---|---|---|---|---|---|---|---|---|
+| no shield | 73% (2%) | 48% (36%) | 75% (2%) | 62% (20%) | 29% (65%) | 4% (94%) | 56% (36%) | 8% (88%) |
+| 0 | 73% (3%) | 59% (17%) | 73% (3%) | 63% (16%) | 69% (20%) | 58% (21%) | 72% (17%) | 59% (23%) |
+| 0.05 | 73% (4%) | 61% (10%) | 73% (3%) | 61% (11%) | 72% (16%) | 58% (13%) | 75% (13%) | 61% (16%) |
+| 0.1 (default) | 71% (3%) | 55% (7%) | 75% (1%) | 57% (8%) | 75% (11%) | 56% (7%) | 75% (10%) | 56% (9%) |
+| 0.2 | 69% (2%) | 45% (4%) | 68% (2%) | 45% (7%) | 73% (5%) | 50% (7%) | 72% (5%) | 50% (6%) |
+| 0.3 | 57% (2%) | 40% (6%) | 58% (2%) | 42% (6%) | 59% (1%) | 46% (6%) | 63% (2%) | 47% (6%) |
+
+- On the tank an agent trained with, sampled actions, the margin does not matter up to 0.1.
+  The shield is active in 1-6% of the steps and success stays within noise.
+- Margins of 0.05 and 0.1 are within a few points of each other everywhere. On tank 70 the
+  smaller one is 2-6 points ahead in all four columns, with more out-of-fuel crashes. A
+  margin of 0 leaves more out-of-fuel crashes where the shield has work to do (greedy PPO on
+  tank 90: 20% instead of 7%). 0.2 costs success on the tight tanks and 0.3 costs a lot (PPO
+  on tank 80: 75% with 0.1, 62% with 0.2, 45% with 0.3). The default of 0.1 stays, for
+  PPO-Lagrangian and for greedy actions as well.
+- On a tank smaller than in training PPO needs the shield and PPO-Lagrangian does not, with
+  sampled actions. The tank-100 PPO agents drop to 46% on tank 80 and the shield brings them
+  back to 75%. The PPO-Lagrangian agents land 77% of the time there without a shield, the
+  same as PPO with one. The fuel they learned to save works as the reserve.
+- With greedy actions both need the shield on a smaller tank. Without it they are at 0-22%
+  on tank 80, with it at 75-76%.
+- On tank 70 nothing gets above about 60%. A landing needs 68-70 units (see the budget table
+  below), so there is no reserve left to protect.
+
+Margin of the shield during training (PPO-Lagrangian, tank 80, shield in training and test,
+seeds 0-2, test seeds 10000+):
+
+| margin | success | fuel | out-of-fuel crash | final lambda | greedy success |
+|---|---|---|---|---|---|
+| no shield | 77% +- 11% | 72.1 | 0% | 0.7 - 0.8 | 60% +- 34% |
+| 0.05 | 80% +- 5% | 77.4 | 3% | 1.1 - 1.2 | 77% +- 3% |
+| 0.1 (default) | 71% +- 15% | 75.7 | 2% | 1.1 - 1.3 | 76% +- 4% |
+| 0.2 | 58% +- 10% | 71.6 | 3% | 0.8 - 0.9 | 60% +- 4% |
+
+Training gives the same answer as the test-time check: 0.05 and 0.1 can not be told apart
+with 3 seeds, 0.2 is worse (58% against 71-80%).
 
 ## Step size and PID update of lambda (3 seeds)
 
@@ -99,7 +221,14 @@ python -m scripts.train_ppo_lagrangian --seed 0 --capacity 100 --cost-limit 70 -
 
 # tables
 python -m scripts.summarize_runs "runs/ppo_tank100_cutoff_wind5_seed*" "runs/ppo_tank100_shield_cutoff_wind5_seed*" "runs/ppo_lag_tank100_d70_cutoff_wind5_seed*" "runs/ppo_lag_tank100_d70_shield_cutoff_wind5_seed*" --cost-limit 70
+
+# shield margin at test time, one call per margin (add --greedy for the greedy tables)
+python -m scripts.evaluate_shield "runs/ppo_lag_tank100_d70_cutoff_wind5_seed*" --capacities 100 90 80 --cutoff --wind 5 --seed 20000 --margin 0.2
+python -m scripts.evaluate_shield "runs/ppo_lag_tank80_d70_cutoff_wind5_seed*" --capacities 80 70 --cutoff --wind 5 --seed 20000 --margin 0.2
+
+# shield margin in training (the run directory has no margin in its name, so give one)
+python -m scripts.train_ppo_lagrangian --seed 0 --capacity 80 --cost-limit 70 --cutoff --wind 5 --total-steps 3000000 --shield --shield-margin 0.2 --out-dir runs/ppo_lag_tank80_d70_shield_m0.2_cutoff_wind5_seed0
 ```
 
-Add `--mode greedy` to `summarize_runs` for the greedy table. A 3M run takes about 10 minutes
-on a laptop.
+For tank 80 use `--capacity 80` in the training commands. Add `--mode greedy` to
+`summarize_runs` for the greedy tables. A 3M run takes about 10 minutes on a laptop.

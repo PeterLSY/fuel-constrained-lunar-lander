@@ -371,5 +371,5 @@ greedy) and `evaluations.csv` where it exists, and writes `runs/summary.json` an
 
 Results so far (baselines, budget calibration, penalty sweep) are in `docs/results.md`.
 The from-scratch agents in the setting of the main comparison (PPO and PPO-Lagrangian with
-and without the shield, the step size and PID update of lambda, the budget d) are in
-`docs/lagrangian.md`.
+and without the shield on tanks of 100 and 80, the shield margin, the step size and PID
+update of lambda, the budget d) are in `docs/lagrangian.md`.

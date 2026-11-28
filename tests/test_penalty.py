@@ -102,6 +102,25 @@ def test_train_script_smoke(tmp_path, algo):
         assert list(group["runs"]) == [algo]
 
 
+def test_run_name():
+    assert train_sb3_penalty.run_name("ppo", 0.3, 0) == "sb3_ppo_beta0.3_seed0"
+    name = train_sb3_penalty.run_name("dqn", 1.0, 4, capacity=100, cutoff=True, wind=5)
+    assert name == "sb3_dqn_beta1_tank100_cutoff_wind5_seed4"
+
+
+def test_train_script_with_cutoff_and_wind(tmp_path):
+    out = tmp_path / "run"
+    train_sb3_penalty.main(
+        ["--algo", "ppo", "--beta", "1", "--capacity", "100", "--cutoff", "--wind", "5",
+         "--total-steps", "1024", "--n-envs", "1", "--eval-every", "1024", "--eval-episodes",
+         "2", "--out-dir", str(out)]
+    )  # fmt: skip
+    with open(out / "eval.json") as f:
+        results = json.load(f)
+    assert (results["capacity"], results["cutoff"], results["wind"]) == (100, True, 5)
+    assert all(fuel <= 100 for fuel in results["sampled"]["episodes"]["fuel"])
+
+
 def test_progress_logs_return_without_penalty(tmp_path):
     # Monitor's "r" is the shaped return, raw_return the one without the penalty
     episodes = [

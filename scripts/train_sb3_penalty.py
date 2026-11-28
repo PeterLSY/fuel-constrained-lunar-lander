@@ -3,11 +3,18 @@
     python -m scripts.train_sb3_penalty --algo ppo --beta 0.3 --seed 0
     python -m scripts.train_sb3_penalty --algo dqn --beta 1.0 --seed 0 --total-steps 1000000
 
-The agent trains on r - beta * fuel_cost (fuel_lander.envs.penalty), with a tank of
---capacity. All evaluation is on the plain tank env, so returns do not include the
-penalty. --cost-limit is the budget d and is only used to report the violation rate.
+    # main comparison: tank 100, engine cut-off, wind level 5
+    python -m scripts.train_sb3_penalty --algo ppo --beta 0.3 --seed 0 --capacity 100 \
+        --cutoff --wind 5 --total-steps 3000000
 
-Writes to runs/sb3_<algo>_beta<beta>_seed<seed>/:
+The agent trains on r - beta * fuel_cost (fuel_lander.envs.penalty), with a tank of
+--capacity. --cutoff turns the engines off while the lander stands still and --wind sets a
+fixed wind level (fuel_lander.envs.wind), in training and evaluation alike. All evaluation
+is on the tank env without the penalty, so returns do not include it. --cost-limit is the
+budget d and is only used to report the violation rate.
+
+Writes to runs/sb3_<algo>_beta<beta>[_tank<capacity>][_cutoff][_wind<level>]_seed<seed>/
+(the tank is left out of the name for the default 260):
     progress.csv      training curve (return without the penalty, fuel per episode)
     evaluations.csv   success rate etc. every --eval-every steps (EvalLogger)
     model.zip         final model, best_model.zip the best one during training
@@ -25,6 +32,7 @@ from stable_baselines3.common.env_util import make_vec_env
 from fuel_lander.agents.ppo import LUNAR_LANDER_HPARAMS
 from fuel_lander.envs.fuel import make_fuel_lander
 from fuel_lander.envs.penalty import make_penalized_lander
+from fuel_lander.envs.wind import wind_kwargs
 from fuel_lander.evaluation.callbacks import PENALTY_MONITOR_KWARGS, EvalLogger, ProgressLogger
 from fuel_lander.evaluation.episodes import evaluate, sb3_act
 from scripts.sb3_dqn_baseline import DQN_HPARAMS
@@ -40,13 +48,29 @@ ALGOS = {
                 log_every=10_000),
 }  # fmt: skip
 
+DEFAULT_CAPACITY = 260
+
+
+def run_name(algo, beta, seed, capacity=DEFAULT_CAPACITY, cutoff=False, wind=0.0):
+    """Name of the run directory, e.g. sb3_ppo_beta0.3_tank100_cutoff_wind5_seed0."""
+    name = f"sb3_{algo}_beta{beta:g}"
+    if capacity != DEFAULT_CAPACITY:
+        name += f"_tank{capacity:g}"
+    if cutoff:
+        name += "_cutoff"
+    if wind:
+        name += f"_wind{wind:g}"
+    return f"{name}_seed{seed}"
+
 
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--algo", choices=list(ALGOS), default="ppo")
     parser.add_argument("--beta", type=float, required=True)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--capacity", type=float, default=260)
+    parser.add_argument("--capacity", type=float, default=DEFAULT_CAPACITY)
+    parser.add_argument("--cutoff", action="store_true", help="engines off when standing still")
+    parser.add_argument("--wind", type=float, default=0.0, help="wind level, 0-20")
     parser.add_argument("--cost-limit", type=float, default=70, help="budget d (reporting)")
     parser.add_argument("--total-steps", type=int, default=None, help="default: 2M PPO, 1M DQN")
     parser.add_argument("--n-envs", type=int, default=None, help="default: 16 PPO, 1 DQN")
@@ -61,14 +85,16 @@ def main(argv=None):
     algo = ALGOS[args.algo]
     total_steps = args.total_steps or algo["total_steps"]
     n_envs = args.n_envs or algo["n_envs"]
-    out_dir = Path(args.out_dir or f"runs/sb3_{args.algo}_beta{args.beta:g}_seed{args.seed}")
+    name = run_name(args.algo, args.beta, args.seed, args.capacity, args.cutoff, args.wind)
+    out_dir = Path(args.out_dir or f"runs/{name}")
     out_dir.mkdir(parents=True, exist_ok=True)
+    env_kwargs = dict(cutoff=args.cutoff, **wind_kwargs(args.wind))
 
     def make_eval_env():
-        return make_fuel_lander(capacity=args.capacity)
+        return make_fuel_lander(args.capacity, **env_kwargs)
 
     env = make_vec_env(
-        lambda: make_penalized_lander(args.capacity, args.beta),
+        lambda: make_penalized_lander(args.capacity, args.beta, **env_kwargs),
         n_envs=n_envs,
         seed=args.seed,
         monitor_kwargs=PENALTY_MONITOR_KWARGS,
@@ -93,6 +119,8 @@ def main(argv=None):
         "algo": args.algo,
         "beta": args.beta,
         "capacity": args.capacity,
+        "cutoff": args.cutoff,
+        "wind": args.wind,
         "cost_limit": args.cost_limit,
         "total_steps": total_steps,
         "seed": args.seed,

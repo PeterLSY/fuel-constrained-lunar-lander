@@ -98,7 +98,7 @@ python -m scripts.sb3_dqn_baseline --seed 0 --total-steps 500000
 
 # calibration
 python -m scripts.calibrate_budgets
-python -m scripts.calibrate_budgets --wind-power 10
+python -m scripts.calibrate_budgets --wind 10
 
 # sweep (seeds 0 and 1, beta in 0.1 0.3 1)
 python -m scripts.train_sb3_penalty --algo ppo --beta 0.3 --seed 0

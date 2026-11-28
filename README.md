@@ -264,6 +264,9 @@ python -m scripts.train_sb3_penalty --algo dqn --beta 0.3 --seed 0
 
 - Defaults: tank 260, 2M steps for PPO (same settings as our PPO), 1M for DQN.
   `--cost-limit` (default 70) is only used to report the violation rate.
+- `--cutoff` turns on the engine cut-off and `--wind` sets a fixed wind level, for training
+  and evaluation. Both are off by default so the Week 2 runs can be reproduced. The run
+  name records them, e.g. `runs/sb3_ppo_beta0.3_tank100_cutoff_wind5_seed0/`.
 - The penalty is used for training only. Evaluation runs on the plain tank env and
   `progress.csv` logs the return without the penalty, so returns are comparable across
   beta values and with PPO-Lagrangian.
@@ -271,6 +274,14 @@ python -m scripts.train_sb3_penalty --algo dqn --beta 0.3 --seed 0
   checkpoint found during training. DQN's best checkpoint is picked with greedy actions.
 - Fixed-lambda PPO-Lagrangian (`--lambda-lr 0 --lambda-init 0.3`) is a cross-check for
   beta = 0.3 with our own PPO.
+
+Main comparison setting (tank 100, cut-off, wind level 5, PPO for 3M steps like
+PPO-Lagrangian):
+
+```
+python -m scripts.train_sb3_penalty --algo ppo --beta 0.3 --seed 0 --capacity 100 --cutoff --wind 5 --total-steps 3000000
+python -m scripts.train_sb3_penalty --algo dqn --beta 0.3 --seed 0 --capacity 100 --cutoff --wind 5
+```
 
 Compare the sweep (add `--model best` for the best checkpoints):
 
@@ -281,16 +292,23 @@ python -m scripts.summarize_runs "runs/sb3_ppo_beta0.1_seed*" "runs/sb3_ppo_beta
 ### Budget calibration
 
 The budgets are meant to be about 40% / 70% / 100% of the fuel an unconstrained PPO agent
-burns per episode. After training a few `sb3_ppo_reference` seeds, check them with:
+burns per episode. Without the cut-off an agent keeps firing after it has landed, so the
+agents are trained and tested with it, on LunarLander without a fuel limit:
 
 ```
-python -m scripts.calibrate_budgets                   # PPO, no wind
-python -m scripts.calibrate_budgets --wind-power 10   # same agents under wind
+python -m scripts.sb3_ppo_reference --seed 0 --cutoff         # runs/sb3_ppo_cutoff_seed0/
+python -m scripts.calibrate_budgets --agents "runs/sb3_ppo_cutoff_seed*" --cutoff
+python -m scripts.calibrate_budgets --agents "runs/sb3_ppo_cutoff_seed*" --cutoff --wind 5 --mode sampled
 ```
+
+- `--wind` is the wind level (level 10 = wind_power 10 and turbulence_power 1.0, the
+  Nov 15 setting), `--mode` is `greedy` (default) or `sampled`.
+- Without `--agents` and `--cutoff` it reproduces the Nov 15 calibration on
+  `runs/sb3_ppo_seed*`.
 
 It prints the mean fuel (95% CI over seeds), each budget as a fraction of it, the share of
 episodes that would have run dry with that tank, and a suggested budget for each target.
-Results are saved to `runs/budget_calibration_<algo>.json`.
+Results are saved to `runs/budget_calibration_<algo>[_cutoff]_<mode>_wind<level>.json`.
 
 ## Evaluation
 

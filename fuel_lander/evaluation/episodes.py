@@ -45,9 +45,11 @@ def run_episodes(act, env, n_episodes=100, seed=0):
         done = False
         while not done:
             action = act(obs)
-            if action == MAIN_ENGINE:
+            # a continuous action is an array, its fuel comes from info (below)
+            discrete = np.ndim(action) == 0
+            if discrete and action == MAIN_ENGINE:
                 fuel += MAIN_COST
-            elif action in SIDE_ENGINES:
+            elif discrete and action in SIDE_ENGINES:
                 fuel += SIDE_COST
             obs, reward, terminated, truncated, info = env.step(action)
             total += reward

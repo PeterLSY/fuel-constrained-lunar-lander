@@ -169,8 +169,8 @@ or less the shield is active from the first step.
 
 ```
 fuel_lander/
-    envs/          fuel wrapper, wind settings, shield
-    agents/        from-scratch PPO and PPO-Lagrangian
+    envs/          fuel wrappers (discrete and continuous), wind settings, shield, penalty
+    agents/        from-scratch PPO, PPO-Lagrangian, SAC and SAC-Lagrangian
     evaluation/    evaluation loop, logging, plots
 scripts/           training / evaluation entry points (added as we go)
 tests/             unit tests
@@ -324,6 +324,91 @@ python -m scripts.calibrate_budgets --agents "runs/sb3_ppo_cutoff_seed*" --cutof
 It prints the mean fuel (95% CI over seeds), each budget as a fraction of it, the share of
 episodes that would have run dry with that tank, and a suggested budget for each target.
 Results are saved to `runs/budget_calibration_<algo>[_cutoff]_<mode>_wind<level>.json`.
+
+### SAC with a throttle (stretch goal)
+
+The stretch goal of the proposal is LunarLander with continuous actions, where the fuel is
+proportional to the throttle, with SAC and a fixed penalty against SAC-Lagrangian.
+
+`make_continuous_fuel_lander` in `fuel_lander/envs/continuous.py` is the fuel tank for it:
+
+```python
+from fuel_lander.envs.continuous import make_continuous_fuel_lander
+
+env = make_continuous_fuel_lander(capacity=100, cutoff=True)  # action (main, side) in [-1, 1]
+```
+
+- Gymnasium fires the main engine for `main > 0` with 50% to 100% power and a side engine
+  for `|side| > 0.5`, again with 50% to 100%. One frame of the main engine at power p costs
+  p fuel units, a side engine 0.1 * p. Full power costs the same as the discrete actions.
+- Both engines can fire in the same frame. An engine is switched off when the tank does not
+  hold its fuel for the frame, the main engine is served first.
+- Observation (fuel fraction appended), `cutoff` and the entries in `info` are the same as in
+  `FuelWrapper`, so `FuelPenalty` and the evaluation code work on it unchanged. There is no
+  shield for this env.
+
+SAC and SAC-Lagrangian are written from scratch in `fuel_lander/agents/` (`sac.py`,
+`sac_lagrangian.py`), following SB3's SAC:
+
+```
+python -m scripts.train_sac --seed 0 --capacity 100 --cutoff --wind 5
+python -m scripts.train_sac --seed 0 --capacity 100 --cutoff --wind 5 --beta 0.3
+python -m scripts.train_sac --seed 0 --capacity 100 --cutoff --wind 5 --lagrangian --cost-limit 70
+```
+
+- `--beta` trains on `r - beta * fuel_cost`, `--lagrangian` learns the multiplier for the
+  budget `--cost-limit`. Every evaluation is without the penalty.
+- SAC-Lagrangian has one more Q network for the fuel, and the actor minimizes
+  `alpha * log pi - Q + lambda * Q_fuel`. Lambda follows dual ascent after every training
+  episode with the fuel of that episode (`--lambda-lr`, default 0.0001).
+- Hyperparameters are the RL Baselines3 Zoo ones for SAC on LunarLanderContinuous-v3, with
+  a constant learning rate. The default is 300000 steps, with one gradient step per env
+  step. That makes a run much slower than PPO per step, `--threads` sets the torch threads
+  (default 2).
+- "Greedy" in `eval.json` is the mean action of the policy, "sampled" a draw from it.
+- Outputs are the same files as for `train_ppo`, in `runs/sac_tank100_cutoff_wind5_seed0/`
+  or `runs/sac_lag_tank100_d70_cutoff_wind5_seed0/`.
+
+Results at the main setting (tank 100, cut-off on, wind level 5, d = 70), 5 seeds, 500000
+steps, sampled actions, mean +- 95% CI over seeds. "Over d" is the share of episodes that
+burned more than 70:
+
+| agent | success | fuel | over d | crash | steps to 70% |
+|---|---|---|---|---|---|
+| SAC | 90% +- 10% | 89.4 +- 2.7 | 99% +- 2% | 3% +- 5% | 0.21M +- 0.06M |
+| SAC, beta 0.3 | 92% +- 5% | 82.6 +- 7.7 | 88% +- 30% | 2% +- 2% | 0.22M +- 0.09M |
+| SAC, beta 1 | 91% +- 4% | 77.7 +- 2.9 | 82% +- 14% | 3% +- 3% | 0.13M +- 0.06M |
+| SAC, beta 2 | 89% +- 6% | 74.1 +- 3.3 | 60% +- 18% | 3% +- 2% | 0.18M +- 0.06M |
+| SAC-Lagrangian | 76% +- 27% | 72.7 +- 2.7 | 47% +- 11% | 9% +- 14% | 0.16M +- 0.09M (4 of 5 seeds) |
+
+- A larger beta saves fuel and costs no success up to beta = 2: the fuel goes from 89 to 74
+  at 89-92% success. No beta here brings the mean down to 70, with beta = 2 the agent still
+  burns more than 70 in 60% of the episodes.
+- SAC-Lagrangian works in 4 of the 5 seeds: 78-88% success on 71-75 fuel, and the training
+  episodes of the last 100000 steps average 69-72, so lambda holds the training cost at the
+  budget. Lambda ends at 1.8 to 2.7 in these seeds.
+- Seed 3 lands only 38% of the time. It learned slowly, its fuel stayed above 70, and lambda
+  kept rising (3.25 at the end) before the agent could land reliably. Plain SAC is weakest
+  on this seed as well (77%).
+- Against beta = 2 the learned lambda is not better. The fuel differs by less than the CIs
+  (72.7 against 74.1) and the success is lower (76% against 89%, 85% without seed 3). What
+  it saves is the sweep: beta = 2 is about where lambda ends up.
+- This is different from PPO (`docs/lagrangian.md`). There a penalty fixed at 2 needed 2.2M
+  steps to reach 70% success, and 2 of 5 seeds did not get there in 3M steps. SAC with
+  beta = 2 learns as fast as without a penalty.
+- Sampled and greedy actions give the same here, within 3 points of success and 1 fuel unit
+  in every row. For PPO the greedy policy burns much more.
+- The step size of lambda was picked on single runs of 300000 steps: with 0.00003 lambda was
+  still rising at the end (0.8, 84 fuel), with 0.0003 it rose before the agent could land
+  (41% success).
+- With 4 runs at a time and 5 threads each, a run of 500000 steps took about 85 minutes for
+  SAC and 110 for SAC-Lagrangian.
+
+```
+# seeds 0-4; add --beta 0.3, --beta 1, --beta 2 or --lagrangian
+python -m scripts.train_sac --seed 0 --capacity 100 --cutoff --wind 5 --cost-limit 70 --total-steps 500000 --threads 5
+python -m scripts.summarize_runs "runs/sac_tank100_beta2_cutoff_wind5_seed*" "runs/sac_lag_tank100_d70_cutoff_wind5_seed*" --cost-limit 70
+```
 
 ## Evaluation
 

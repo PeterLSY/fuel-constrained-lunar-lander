@@ -20,8 +20,19 @@ level (fuel_lander/envs/wind.py). Both apply to training and to every evaluation
 
 --lambda-lr 0 keeps lambda at --lambda-init, which is PPO with a fixed penalty.
 
+    python -m scripts.train_ppo_lagrangian --seed 0 --capacity 100 --cost-limit 70 --cutoff \
+        --wind 5 --random-wind 0 5 --widen-to 15
+
+--random-wind trains on a wind level drawn from the range for every episode (domain
+randomization). With --widen-to the upper end grows to that value during the first
+--widen-steps steps (default: half of the run). Evaluations stay at the fixed --wind.
+
+    python -m scripts.train_ppo_lagrangian --seed 0 --capacity 100 --cost-limit 70 --no-fuel-obs
+
+--no-fuel-obs leaves the fuel fraction out of the observation (ablation).
+
 Writes to runs/ppo_lag_tank<capacity>_d<cost-limit>_seed<seed>/, with _fixed<lambda>, _pid,
-_shield, _cutoff and _wind<level> in the name when those are used:
+_shield, _nofuelobs, _cutoff, _rwind<range> and _wind<level> in the name when those are used:
     progress.csv      training curve (return, fuel per episode, lambda)
     evaluations.csv   success rate etc. about every --eval-every steps (PeriodicEval)
     model.pt          final model
@@ -38,7 +49,7 @@ from fuel_lander.agents.ppo import LUNAR_LANDER_HPARAMS
 from fuel_lander.agents.ppo_lagrangian import PPOLagrangian
 from fuel_lander.envs.fuel import make_fuel_lander
 from fuel_lander.envs.shield import MARGIN, make_shielded_lander
-from fuel_lander.envs.wind import wind_kwargs
+from fuel_lander.envs.wind import RandomWind, wind_kwargs
 from fuel_lander.evaluation.episodes import evaluate
 from fuel_lander.evaluation.periodic import PeriodicEval
 
@@ -61,13 +72,30 @@ def main(argv=None):
     parser.add_argument("--shield-margin", type=float, default=MARGIN)
     parser.add_argument("--cutoff", action="store_true", help="engines off when standing still")
     parser.add_argument("--wind", type=float, default=0.0, help="wind level (envs/wind.py)")
+    parser.add_argument(
+        "--random-wind",
+        type=float,
+        nargs=2,
+        default=None,
+        metavar=("LOW", "HIGH"),
+        help="train on a new wind level every episode",
+    )
+    parser.add_argument("--widen-to", type=float, default=None, help="HIGH grows to this value")
+    parser.add_argument("--widen-steps", type=int, default=None, help="default: half the run")
+    parser.add_argument("--no-fuel-obs", action="store_true", help="observation without the fuel")
     parser.add_argument("--eval-every", type=int, default=50_000)
     parser.add_argument("--eval-episodes", type=int, default=100)
     parser.add_argument("--out-dir", type=str, default=None)
     args = parser.parse_args(argv)
+    if args.random_wind is None and (args.widen_to is not None or args.widen_steps is not None):
+        parser.error("--widen-to and --widen-steps need --random-wind")
 
     # the networks are tiny, more threads only add overhead
     torch.set_num_threads(1)
+
+    widen_steps = None
+    if args.widen_to is not None:
+        widen_steps = args.widen_steps or args.total_steps // 2
 
     name = f"ppo_lag_tank{args.capacity:g}_d{args.cost_limit:g}"
     if args.lambda_lr == 0:
@@ -77,22 +105,44 @@ def main(argv=None):
         name += "_pid"
     if args.shield:
         name += "_shield"
+    if args.no_fuel_obs:
+        name += "_nofuelobs"
     if args.cutoff:
         name += "_cutoff"
+    if args.random_wind is not None:
+        name += "_rwind{:g}-{:g}".format(*args.random_wind)
+        if args.widen_to is not None:
+            name += f"to{args.widen_to:g}"
     if args.wind > 0:
         name += f"_wind{args.wind:g}"
     out_dir = Path(args.out_dir or f"runs/{name}_seed{args.seed}")
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    env_kwargs = dict(cutoff=args.cutoff, **wind_kwargs(args.wind))
+    env_kwargs = dict(cutoff=args.cutoff, observe_fuel=not args.no_fuel_obs)
+
+    def make_lander(**wind):
+        if args.shield:
+            return make_shielded_lander(
+                args.capacity, margin=args.shield_margin, **env_kwargs, **wind
+            )
+        return make_fuel_lander(args.capacity, **env_kwargs, **wind)
 
     def make_env():
-        if args.shield:
-            return make_shielded_lander(args.capacity, margin=args.shield_margin, **env_kwargs)
-        return make_fuel_lander(args.capacity, **env_kwargs)
+        """The env of every evaluation, with the fixed wind level."""
+        return make_lander(**wind_kwargs(args.wind))
+
+    def make_train_env():
+        if args.random_wind is None:
+            return make_env()
+        low, high = args.random_wind
+        # RandomWind counts the steps of one env, the run is split over n_envs of them
+        steps = (widen_steps or 0) // args.n_envs
+        return RandomWind(
+            make_lander(), low, high, final_high=args.widen_to, curriculum_steps=steps
+        )
 
     agent = PPOLagrangian(
-        make_env,
+        make_train_env,
         cost_limit=args.cost_limit,
         lambda_lr=args.lambda_lr,
         lambda_init=args.lambda_init,
@@ -127,6 +177,10 @@ def main(argv=None):
         "shield_margin": args.shield_margin if args.shield else None,
         "cutoff": args.cutoff,
         "wind": args.wind,
+        "random_wind": args.random_wind,
+        "widen_to": args.widen_to,
+        "widen_steps": widen_steps,
+        "observe_fuel": not args.no_fuel_obs,
         "total_steps": args.total_steps,
         "seed": args.seed,
     }

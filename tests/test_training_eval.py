@@ -7,6 +7,7 @@ import torch
 from fuel_lander.agents.ppo import PPO
 from fuel_lander.envs.fuel import make_fuel_lander
 from fuel_lander.envs.shield import MARGIN
+from fuel_lander.envs.wind import RandomWind
 from fuel_lander.evaluation.callbacks import EVAL_COLUMNS
 from fuel_lander.evaluation.periodic import PeriodicEval
 from fuel_lander.evaluation.stats import read_evaluations
@@ -129,6 +130,81 @@ def test_cutoff_and_wind_options(tmp_path):
     # the cut-off is part of the fuel wrapper
     with pytest.raises(SystemExit):
         train_ppo.main(["--cutoff", "--out-dir", str(tmp_path / "no_tank")])
+
+
+def test_random_wind_option(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    made = []
+
+    def recording_wind(env, low, high, final_high=None, curriculum_steps=0):
+        made.append((low, high, final_high, curriculum_steps))
+        return RandomWind(env, low, high, final_high=final_high, curriculum_steps=curriculum_steps)
+
+    short_run = ["--total-steps", "1024", "--n-envs", "2", "--eval-episodes", "2",
+                 "--capacity", "100", "--cost-limit", "70", "--cutoff", "--wind", "5"]  # fmt: skip
+    for script in (train_ppo_lagrangian, train_ppo):
+        monkeypatch.setattr(script, "RandomWind", recording_wind)
+        script.main(short_run + ["--random-wind", "0", "5", "--widen-to", "15"])
+    train_ppo.main(short_run + ["--random-wind", "0", "10"])
+
+    names = sorted(p.name for p in (tmp_path / "runs").iterdir())
+    assert names == [
+        "ppo_lag_tank100_d70_cutoff_rwind0-5to15_wind5_seed0",
+        "ppo_tank100_cutoff_rwind0-10_wind5_seed0",
+        "ppo_tank100_cutoff_rwind0-5to15_wind5_seed0",
+    ]
+    # one wrapper per training env, none for the evaluations. The range widens over half
+    # of the run, and each of the 2 envs sees half of those steps.
+    assert made == [(0, 5, 15, 256)] * 4 + [(0, 10, None, 0)] * 2
+
+    with open(tmp_path / "runs" / names[0] / "eval.json") as f:
+        results = json.load(f)
+    assert results["random_wind"] == [0, 5]
+    assert results["widen_to"] == 15 and results["widen_steps"] == 512
+    assert results["wind"] == 5  # the level of every evaluation
+    with open(tmp_path / "runs" / names[1] / "eval.json") as f:
+        results = json.load(f)
+    assert results["random_wind"] == [0, 10]
+    assert results["widen_to"] is None and results["widen_steps"] is None
+
+    # widening needs a range to widen
+    for script in (train_ppo_lagrangian, train_ppo):
+        with pytest.raises(SystemExit):
+            script.main(short_run + ["--widen-to", "15"])
+
+
+def test_random_wind_without_tank(tmp_path):
+    out = tmp_path / "ppo_rwind_seed0"
+    train_ppo.main(
+        ["--total-steps", "1024", "--n-envs", "1", "--eval-episodes", "2",
+         "--random-wind", "0", "5", "--widen-to", "15", "--widen-steps", "600",
+         "--out-dir", str(out)]
+    )  # fmt: skip
+    with open(out / "eval.json") as f:
+        results = json.load(f)
+    assert results["widen_steps"] == 600
+    assert results["wind"] == 0 and results["observe_fuel"] is False
+
+
+def test_no_fuel_obs_option(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    short_run = ["--total-steps", "1024", "--n-envs", "1", "--eval-episodes", "2",
+                 "--capacity", "100", "--cost-limit", "70", "--no-fuel-obs"]  # fmt: skip
+    train_ppo_lagrangian.main(short_run)
+    # the shield reads the tank itself, so it works without the fuel in the observation
+    train_ppo.main(short_run + ["--shield"])
+    names = sorted(p.name for p in (tmp_path / "runs").iterdir())
+    assert names == ["ppo_lag_tank100_d70_nofuelobs_seed0", "ppo_tank100_shield_nofuelobs_seed0"]
+    for name in names:
+        with open(tmp_path / "runs" / name / "eval.json") as f:
+            results = json.load(f)
+        assert results["observe_fuel"] is False
+        assert results["sampled"]["n_episodes"] == 2
+        assert torch.load(tmp_path / "runs" / name / "model.pt")["obs_dim"] == 8
+
+    # without a tank there is no fuel to leave out
+    with pytest.raises(SystemExit):
+        train_ppo.main(["--no-fuel-obs", "--out-dir", str(tmp_path / "no_tank")])
 
 
 def test_default_run_names(tmp_path, monkeypatch):

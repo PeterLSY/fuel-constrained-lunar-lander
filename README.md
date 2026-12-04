@@ -175,9 +175,11 @@ fuel_lander/
 scripts/           training / evaluation entry points (added as we go)
 tests/             unit tests
 docs/              results so far and the checks behind the environment settings
+models/            final models of the main setting, see Trained models
 ```
 
-Training outputs (models, logs, videos) go in `runs/`, which is not tracked.
+Training outputs (models, logs, videos) go in `runs/`, which is not tracked. The runs that
+the grid and the demo need are copied to `models/`.
 
 ## Code style
 
@@ -242,8 +244,17 @@ python -m scripts.train_ppo --seed 0 --capacity 100 --cost-limit 70 --cutoff --w
 - `--shield` puts the fuel-reserve shield around the env (`--shield-margin`, the default is
   the shield's own, 0.1), for training and for every evaluation. The agent learns from the
   action it sampled, so for PPO the shield is part of the environment.
+- `--random-wind LOW HIGH` trains on a new wind level for every episode, drawn from the
+  range (`RandomWind`, domain randomization). `--widen-to 15` lets the upper end grow to 15
+  over the first `--widen-steps` steps of training (default: half of the run). The
+  evaluations stay at the fixed `--wind`, so these runs can be compared with the ones
+  trained at that level, for example `--wind 5 --random-wind 0 5 --widen-to 15`.
+- `--no-fuel-obs` leaves the fuel fraction out of the observation (8 numbers instead of 9),
+  for the ablation. The tank still limits the fuel, and the shield still works because it
+  reads the tank itself.
 - Run directories are named after the settings, for example
   `runs/ppo_lag_tank100_d70_cutoff_wind5_seed0/` or `runs/ppo_tank100_shield_cutoff_wind5_seed0/`.
+  The two options above add `_rwind0-5to15` and `_nofuelobs`.
 - Both scripts test the policy about every `--eval-every` steps (default 50000, 20 sampled
   episodes) and write `evaluations.csv`, like the SB3 scripts. `eval.json` has the same
   sampled / greedy sections, so `summarize_runs` reads our runs and the baselines in the
@@ -409,6 +420,49 @@ burned more than 70:
 python -m scripts.train_sac --seed 0 --capacity 100 --cutoff --wind 5 --cost-limit 70 --total-steps 500000 --threads 5
 python -m scripts.summarize_runs "runs/sac_tank100_beta2_cutoff_wind5_seed*" "runs/sac_lag_tank100_d70_cutoff_wind5_seed*" --cost-limit 70
 ```
+
+## Trained models
+
+`models/` has the final models of the main setting (tank 100, cut-off on, wind level 5,
+d = 70), 5 seeds each, so the grid and the demo can use them without training again:
+
+| directory | agent | steps |
+|---|---|---|
+| `ppo_tank100_cutoff_wind5_seed*` | PPO | 3M |
+| `ppo_tank100_shield_cutoff_wind5_seed*` | PPO, trained with the shield | 3M |
+| `ppo_lag_tank100_d70_cutoff_wind5_seed*` | PPO-Lagrangian | 3M |
+| `ppo_lag_tank100_d70_shield_cutoff_wind5_seed*` | PPO-Lagrangian, trained with the shield | 3M |
+| `sac_tank100_cutoff_wind5_seed*` | SAC | 500k |
+| `sac_tank100_beta0.3_...`, `beta1_...`, `beta2_...` | SAC with a fixed penalty | 500k |
+| `sac_lag_tank100_d70_cutoff_wind5_seed*` | SAC-Lagrangian | 500k |
+
+Each directory is a copy of the run directory: `model.pt`, `eval.json`, `evaluations.csv`
+and `progress.csv`. Loading a model:
+
+```python
+import torch
+
+from fuel_lander.agents.ppo import load_actor_critic
+from fuel_lander.agents.sac import load_actor
+
+# PPO and PPO-Lagrangian, obs from make_fuel_lander or make_shielded_lander
+net = load_actor_critic("models/ppo_lag_tank100_d70_cutoff_wind5_seed0/model.pt")
+with torch.no_grad():
+    dist = net.dist(torch.as_tensor(obs, dtype=torch.float32))
+action = int(dist.sample())  # greedy: int(dist.logits.argmax())
+
+# SAC and SAC-Lagrangian, obs from make_continuous_fuel_lander
+actor = load_actor("models/sac_lag_tank100_d70_cutoff_wind5_seed0/model.pt")
+with torch.no_grad():
+    action = actor.sample(torch.as_tensor(obs, dtype=torch.float32))[0].numpy()
+    # greedy: actor.mean_action(...).numpy()
+```
+
+- All of them were trained with the fuel fraction in the observation (9 numbers).
+- The `_shield` models were trained and tested with the shield around the env, their
+  `eval.json` is with the shield on.
+- `summarize_runs` and `evaluate_shield` take these directories like run directories, for
+  example `python -m scripts.summarize_runs "models/ppo_lag_tank100_d70_cutoff_wind5_seed*" --cost-limit 70`.
 
 ## Evaluation
 

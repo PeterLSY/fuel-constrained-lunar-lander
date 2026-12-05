@@ -108,6 +108,24 @@ env = RandomWind(
 - The level is not in the observation. It is in `info["wind_level"]`.
 - Test with a fixed level. The same seed gives the same terrain and start at every level.
 
+### Sensor noise
+
+`SensorNoise` in `fuel_lander/envs/noise.py` adds Gaussian noise to the observed position
+and velocity (x, y, vx, vy), for testing only. The lander itself flies as before.
+
+```python
+from fuel_lander.envs.noise import SensorNoise
+
+env = SensorNoise(make_fuel_lander(capacity=100, cutoff=True, **wind_kwargs(5)), std=0.05)
+```
+
+- `std` is in observation units. `velocity_std` sets another value for vx and vy.
+- Around the finished env only the agent gets the noisy numbers, the cut-off and the shield
+  still use the true state. `FuelShield(SensorNoise(make_fuel_lander(...)))` gives the
+  shield the noisy sensors too.
+- `reset(seed=...)` seeds the noise. The same seed gives the same terrain, start and wind
+  with and without it, and `run_episodes` measures success and fuel on the true state.
+
 ### Shield
 
 `FuelShield` in `fuel_lander/envs/shield.py` is a wrapper on top of `FuelWrapper`, so it works
@@ -421,6 +439,36 @@ python -m scripts.train_sac --seed 0 --capacity 100 --cutoff --wind 5 --cost-lim
 python -m scripts.summarize_runs "runs/sac_tank100_beta2_cutoff_wind5_seed*" "runs/sac_lag_tank100_d70_cutoff_wind5_seed*" --cost-limit 70
 ```
 
+## Demo
+
+All trained agents land side by side on the same episode (same terrain, start and wind):
+
+```
+python -m scripts.demo
+python -m scripts.demo --wind 10 --tank 80 --seed 3
+python -m scripts.demo --gif runs/demo.gif --episodes 2     # no window, writes a GIF
+```
+
+It loads the models in `models/` (PPO, PPO + shield, PPO-Lagrangian, PPO-Lagrangian +
+shield, SAC, SAC-Lagrangian). Each panel shows the fuel left, when the shield overrides the
+agent and how the episode ended. Wind and tank can be changed while it runs, to show the
+agents outside of what they trained on:
+
+| key | |
+|---|---|
+| left / right | wind level down / up (0, 5, 10, 15, 20) |
+| down / up | smaller / bigger tank (70 to 150) |
+| n | next episode |
+| r | the same episode again |
+| m | next training seed of the models (0 to 4) |
+| g | sampled / greedy actions |
+| s | sensor noise on / off |
+| space | pause |
+| q or escape | quit |
+
+Good things to show: tank 80 with greedy actions (the agents without a shield run dry), and
+wind 15 (everybody struggles, with fuel to spare).
+
 ## Trained models
 
 `models/` has the final models of the main setting (tank 100, cut-off on, wind level 5,
@@ -432,6 +480,8 @@ d = 70), 5 seeds each, so the grid and the demo can use them without training ag
 | `ppo_tank100_shield_cutoff_wind5_seed*` | PPO, trained with the shield | 3M |
 | `ppo_lag_tank100_d70_cutoff_wind5_seed*` | PPO-Lagrangian | 3M |
 | `ppo_lag_tank100_d70_shield_cutoff_wind5_seed*` | PPO-Lagrangian, trained with the shield | 3M |
+| `ppo_tank100_cutoff_rwind0-5to15_wind5_seed*` | PPO, trained with random wind | 3M |
+| `ppo_lag_tank100_d70_cutoff_rwind0-5to15_wind5_seed*` | PPO-Lagrangian, trained with random wind | 3M |
 | `sac_tank100_cutoff_wind5_seed*` | SAC | 500k |
 | `sac_tank100_beta0.3_...`, `beta1_...`, `beta2_...` | SAC with a fixed penalty | 500k |
 | `sac_lag_tank100_d70_cutoff_wind5_seed*` | SAC-Lagrangian | 500k |

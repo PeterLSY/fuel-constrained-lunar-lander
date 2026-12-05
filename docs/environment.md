@@ -147,6 +147,66 @@ Training with the shield on (PPO, 2M steps, wind level 5 in training and test, 3
   success drops from 85% to 67%, mostly through more crashes and missed pads, not through
   empty tanks.
 
+## Random wind against fixed wind (Week 4)
+
+The comparison of the proposal, at the main setting (tank 100, cut-off on, d = 70, 3M
+steps, 5 seeds). "Fixed" agents train at wind level 5, they are the models of the main
+comparison. "Random" agents get a new level every episode, from a range that widens from
+[0, 5] to [0, 15] over the first half of the run (`--random-wind 0 5 --widen-to 15`).
+Success rate at each test level, mean +- 95% CI over seeds, sampled actions:
+
+| agent | training wind | 0 | 5 | 10 | 15 | 20 | fuel at level 5 |
+|---|---|---|---|---|---|---|---|
+| PPO | fixed | 98% +- 1% | 91% +- 4% | 69% +- 7% | 41% +- 5% | 21% +- 3% | 83.6 +- 1.6 |
+| PPO | random | 96% +- 3% | 91% +- 3% | 66% +- 3% | 38% +- 6% | 19% +- 4% | 87.4 +- 3.4 |
+| PPO-Lagrangian | fixed | 89% +- 6% | 78% +- 4% | 52% +- 8% | 29% +- 3% | 18% +- 6% | 71.5 +- 2.1 |
+| PPO-Lagrangian | random | 85% +- 10% | 79% +- 7% | 55% +- 5% | 31% +- 4% | 19% +- 5% | 75.3 +- 2.8 |
+
+- Random wind does not make the agents more robust. At every level the two ways of training
+  are within 4 points of each other, inside the confidence intervals, also at levels 10 to
+  20 that the fixed agents never saw.
+- It costs fuel: 2 to 5 units more at every level for both agents. PPO-Lagrangian with
+  random wind ends at 75.3, over its budget of 70 (76% of the episodes over d, against 61%).
+  The budget is harder to meet when the wind changes from episode to episode.
+- The random agents crash a little less (PPO at level 10: 13% against 20%, PPO-Lagrangian at
+  level 5: 11% against 17%), but that does not turn into more landings on the pad.
+- Learning speed is the same, about 1M steps to 70% success.
+- Strong wind stays out of reach either way: about 20% success at level 20 for every agent,
+  with fuel to spare. This matches the 3-seed check of Week 3 above.
+
+The random-wind models are in `models/` (`..._rwind0-5to15_wind5_seed*`).
+
+## Sensor noise (Week 4)
+
+`SensorNoise` adds Gaussian noise to the observed position and velocity (x, y, vx, vy), in
+observation units. It is for testing only: the agents below are the final models of the
+main setting in `models/` (tank 100, cut-off on, wind level 5, d = 70, 5 seeds each), which
+never saw noise in training. The noise is around the finished env, so only the agent gets
+it and the shield still works on the true state. Success rate (mean +- 95% CI over the 5
+seeds), with the mean fuel in brackets:
+
+| noise std | PPO | PPO + shield | PPO-Lagrangian | PPO-Lagrangian + shield |
+|---|---|---|---|---|
+| 0 | 91% +- 4% (83.6) | 91% +- 3% (84.9) | 78% +- 4% (71.5) | 81% +- 5% (72.1) |
+| 0.02 | 90% +- 5% (83.6) | 90% +- 3% (83.9) | 78% +- 3% (71.0) | 79% +- 4% (71.8) |
+| 0.05 | 87% +- 7% (80.9) | 87% +- 3% (81.3) | 71% +- 5% (69.6) | 75% +- 6% (70.1) |
+| 0.1 | 70% +- 8% (75.9) | 74% +- 7% (76.7) | 56% +- 3% (65.4) | 51% +- 5% (64.9) |
+
+- The row without noise is the main comparison of `docs/lagrangian.md`, the numbers match.
+- A std of 0.02 changes nothing. 0.05 costs 4-7 points and 0.1 costs 17-30. For scale: the
+  pad is 0.4 wide in these units and the lander starts at a height of about 1.4.
+- The lost landings are crashes (PPO: 4% without noise, 9% at 0.05, 27% at 0.1). No agent
+  runs out of fuel at any level, and the fuel used goes down with the noise because the
+  failed episodes are shorter.
+- PPO-Lagrangian loses more than PPO at 0.1 (22-30 points against 17-21). It already brakes
+  later and harder, which leaves less room for a wrong reading.
+- The shield does not help against noise. It guards the fuel, and the fuel is not what
+  fails here.
+
+For the generalization grid 0.05 is a level that shows an effect without breaking the
+agents. The table was made with `fuel_lander.evaluation.episodes.evaluate` on
+`SensorNoise(env, std)`, test seeds 10000+, sampled actions.
+
 ## Reproducing
 
 The agents were trained with `fuel_lander.agents.ppo.PPO` and `LUNAR_LANDER_HPARAMS`,
@@ -160,10 +220,21 @@ RandomWind(make_fuel_lander(100, cutoff=True), 0, 5, final_high=15, curriculum_s
 make_shielded_lander(80, margin=0.1, brake_duty=0.95, cutoff=True, **wind_kwargs(5))
 ```
 
-`scripts/train_ppo.py` has no options for the cut-off and the wind yet, so these runs used
-a few lines around the same classes. The shield tables come from:
+The Week 3 runs were made before `scripts/train_ppo.py` had options for the cut-off and
+the wind, with a few lines around the same classes. The shield tables come from:
 
 ```
 python -m scripts.evaluate_shield "runs/<agents>_seed*" --capacities 80 90 100 --cutoff --wind 5 --seed 20000
 python -m scripts.evaluate_shield "runs/<agents>_seed*" --capacities 100 --cutoff --brake-duty 0.8 --margin 0.2 --seed 20000
 ```
+
+The Week 4 runs and tables:
+
+```
+python -m scripts.train_ppo --seed 0 --total-steps 3000000 --capacity 100 --cost-limit 70 --cutoff --wind 5 --random-wind 0 5 --widen-to 15
+python -m scripts.train_ppo_lagrangian --seed 0 --total-steps 3000000 --capacity 100 --cost-limit 70 --cutoff --wind 5 --random-wind 0 5 --widen-to 15
+python -m scripts.summarize_runs "models/ppo_tank100_cutoff_wind5_seed*" "models/ppo_tank100_cutoff_rwind0-5to15_wind5_seed*" --cost-limit 70 --mode sampled
+```
+
+The other wind levels were tested with `evaluate` on `make_fuel_lander(100, cutoff=True,
+**wind_kwargs(level))`, test seeds 10000+.

@@ -444,27 +444,39 @@ python -m scripts.summarize_runs "runs/sac_tank100_beta2_cutoff_wind5_seed*" "ru
 All trained agents land side by side on the same episode (same terrain, start and wind):
 
 ```
-python -m scripts.demo
-python -m scripts.demo --wind 10 --tank 80 --seed 3
+python -m scripts.demo                                      # settings panel first
+python -m scripts.demo --wind 10 --tank 80 --run            # start flying at once
+python -m scripts.demo --tour                               # tour of the scenarios
 python -m scripts.demo --gif runs/demo.gif --episodes 2     # no window, writes a GIF
 ```
 
 It loads the models in `models/` (PPO, PPO + shield, PPO-Lagrangian, PPO-Lagrangian +
-shield, SAC, SAC-Lagrangian). Each panel shows the fuel left, when the shield overrides the
-agent and how the episode ended. Wind and tank can be changed while it runs, to show the
-agents outside of what they trained on:
+shield, SAC, SAC-Lagrangian). The window opens with a settings panel that is used with the
+mouse:
 
-| key | |
+| setting | choices |
 |---|---|
-| left / right | wind level down / up (0, 5, 10, 15, 20) |
-| down / up | smaller / bigger tank (70 to 150) |
-| n | next episode |
-| r | the same episode again |
-| m | next training seed of the models (0 to 4) |
-| g | sampled / greedy actions |
-| s | sensor noise on / off |
-| space | pause |
-| q or escape | quit |
+| wind level | 0, 5, 10, 15, 20 |
+| tank size | 70, 80, 90, 100, 120, 150 |
+| actions | sampled or greedy |
+| sensor noise | off or on (std 0.05) |
+| number of episodes | 1 to 50 |
+| seed of the first episode | terrain and start, every further episode adds 1 |
+| training seed of the models | 0 to 4 |
+
+**Run** flies that many episodes and comes back to the panel. The **Settings** button in
+the bottom bar comes back earlier. The command line options fill in the panel. `--tour`
+flies one episode in each of seven scenarios (main setting, smaller tank, smaller
+tank with greedy actions, wind 10, wind 15, sensor noise, no wind with a bigger tank),
+again and again.
+
+Each panel shows the fuel left, when the shield overrides the agent and how the episode
+ended. The budget d = 70 and the engine cut-off are not settings: the budget is part of the
+trained models and the cut-off is always on.
+
+While the agents fly, keys work as well: left / right wind, down / up tank, `n` next
+episode, `r` replay, `m` model seed, `g` greedy, `s` noise, `t` tour, `b` back to the
+settings, space pause, `q` quit.
 
 Good things to show: tank 80 with greedy actions (the agents without a shield run dry), and
 wind 15 (everybody struggles, with fuel to spare).

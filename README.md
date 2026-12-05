@@ -474,9 +474,7 @@ Each panel shows the fuel left, when the shield overrides the agent and how the 
 ended. The budget d = 70 and the engine cut-off are not settings: the budget is part of the
 trained models and the cut-off is always on.
 
-While the agents fly, keys work as well: left / right wind, down / up tank, `n` next
-episode, `r` replay, `m` model seed, `g` greedy, `s` noise, `t` tour, `b` back to the
-settings, space pause, `q` quit.
+The demo is used with the mouse only, there are no keys. Closing the window ends it.
 
 Good things to show: tank 80 with greedy actions (the agents without a shield run dry), and
 wind 15 (everybody struggles, with fuel to spare).

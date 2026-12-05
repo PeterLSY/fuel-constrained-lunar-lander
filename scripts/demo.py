@@ -11,21 +11,9 @@ from models/ (main setting: tank 100, cut-off on, wind level 5, d = 70).
 The window opens with a settings panel, used with the mouse: wind level, tank size, sampled
 or greedy actions, sensor noise, the number of episodes, the seed of the first episode and
 the training seed of the models. "Run" flies that many episodes and comes back to the
-panel, "Settings" in the bottom bar comes back earlier. The command line options set what
+panel, "Settings" in the bottom bar comes back earlier. Closing the window ends the demo.
+There are no keys. The command line options set what
 the panel starts with. --tour flies one episode in each scenario of TOUR, again and again.
-
-Keys while the agents fly (the mouse is enough, these are extras):
-    left / right   wind level down / up (0, 5, 10, 15, 20)
-    down / up      smaller / bigger tank
-    n              next episode (new terrain and start)
-    r              the same episode again
-    m              next training seed of the models (0 to 4)
-    g              sampled / greedy actions
-    s              sensor noise on / off
-    t              tour on / off
-    b              back to the settings panel
-    space          pause
-    q or escape    quit
 
 Each panel shows the fuel left, whether the shield is overriding the agent, and how the
 episode ended.
@@ -92,10 +80,6 @@ TOUR = [
 COLUMNS = 3
 BAR_HEIGHT = 34
 MAX_EPISODES = 50
-KEY_HELP = (
-    "keys:  left/right wind   down/up tank   n next episode   r replay   t tour   "
-    "m model seed   g greedy   s noise   b settings   space pause   q quit"
-)
 # frames the finished episode stays on screen before the next one starts
 HOLD_FRAMES = 120
 
@@ -297,16 +281,6 @@ class Demo:
             panel.step(self.greedy)
         if self.all_done:
             self.hold += 1
-
-    def change(self, wind=0, tank=0):
-        """Move the wind level or the tank size one step up or down and restart."""
-        if wind:
-            index = WIND_LEVELS.index(self.wind) + wind
-            self.wind = WIND_LEVELS[min(max(index, 0), len(WIND_LEVELS) - 1)]
-        if tank:
-            index = TANKS.index(self.tank) + tank
-            self.tank = TANKS[min(max(index, 0), len(TANKS) - 1)]
-        self.restart()
 
     def status_line(self):
         actions = "greedy" if self.greedy else "sampled"
@@ -522,7 +496,7 @@ class SettingsPanel:
 
 
 class App:
-    """The window without pygame: settings panel or flying agents, clicks, keys and time."""
+    """The window without pygame: settings panel or flying agents, clicks and time."""
 
     def __init__(self, demo, settings=None, mode="settings"):
         self.demo = demo
@@ -531,7 +505,6 @@ class App:
         self.panel = SettingsPanel(self.settings, (frame.shape[1], frame.shape[0]))
         self.panel.render()
         self.mode = "settings"
-        self.paused = False
         # episodes still to fly, None for no limit
         self.left = None
         if mode == "run":
@@ -543,14 +516,12 @@ class App:
         self.demo.apply(self.settings)
         self.left = None if endless else self.settings.episodes
         self.mode = "run"
-        self.paused = False
         self.show_progress()
 
     def start_tour(self):
         self.demo.start_tour()
         self.left = None
         self.mode = "run"
-        self.paused = False
         self.demo.progress = ""
 
     def to_settings(self):
@@ -572,24 +543,9 @@ class App:
         elif self.demo.back_button and inside(self.demo.back_button, x, y):
             self.to_settings()
 
-    def key(self, name):
-        """Apply a key press. Returns "quit" or None."""
-        if name in ("q", "escape"):
-            return "quit"
-        if self.mode == "settings":
-            if name in ("return", "enter"):
-                self.start_run()
-            return None
-        if name == "b":
-            self.to_settings()
-            return None
-        if handle_key(self.demo, name) == "pause":
-            self.paused = not self.paused
-        return None
-
     def tick(self):
         """One frame of time."""
-        if self.mode != "run" or self.paused:
+        if self.mode != "run":
             return
         self.demo.step()
         if self.demo.hold < HOLD_FRAMES:
@@ -608,61 +564,14 @@ class App:
         return self.demo.frame()
 
 
-def handle_key(demo, name):
-    """Apply one key press, given by its name ("left", "n", "space", ...).
-
-    Returns "quit", "pause" or None.
-    """
-    if name in ("q", "escape"):
-        return "quit"
-    if name == "space":
-        return "pause"
-    if name == "t":
-        if demo.tour is None:
-            demo.start_tour()
-        else:
-            demo.tour = None
-        return None
-    if name in ("left", "right", "down", "up", "g", "s"):
-        # the viewer picks the scenario from here on
-        demo.tour = None
-    if name == "left":
-        demo.change(wind=-1)
-    elif name == "right":
-        demo.change(wind=+1)
-    elif name == "down":
-        demo.change(tank=-1)
-    elif name == "up":
-        demo.change(tank=+1)
-    elif name == "n":
-        demo.next_episode()
-    elif name == "r":
-        demo.restart()
-    elif name == "g":
-        demo.greedy = not demo.greedy
-        demo.restart()
-    elif name == "s":
-        demo.noise = not demo.noise
-        demo.restart()
-    elif name == "m":
-        demo.close()
-        demo.model_seed = (demo.model_seed + 1) % MODEL_SEEDS
-        demo.load_models()
-    return None
-
-
 def run_window(app, fps, max_frames=None):
-    """Show the app in a window and pass on clicks and keys. max_frames is for the tests."""
+    """Show the app in a window and pass on mouse clicks. max_frames is for the tests."""
     import pygame
 
     pygame.init()
     first = app.frame()
     screen = pygame.display.set_mode((first.shape[1], first.shape[0]))
     pygame.display.set_caption("Fuel-constrained lunar landing")
-    # Without this an input method (Chinese, Japanese, ...) takes the letter keys for
-    # itself and the window never sees them.
-    pygame.key.stop_text_input()
-    print(KEY_HELP)
     clock = pygame.time.Clock()
     running = True
     shown = 0
@@ -672,12 +581,6 @@ def run_window(app, fps, max_frames=None):
                 running = False
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 app.click(*event.pos)
-            elif event.type == pygame.KEYDOWN:
-                name = pygame.key.name(event.key)
-                if app.key(name) == "quit":
-                    running = False
-                # shows in the terminal that the window got the key
-                print(f"key {name!r}: {app.demo.status_line()}")
 
         app.tick()
         frame = app.frame()

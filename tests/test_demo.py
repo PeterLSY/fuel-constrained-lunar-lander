@@ -59,20 +59,6 @@ def test_episode_runs_to_the_end_and_replays_the_same(show):
     assert fly() == first
 
 
-def test_changing_wind_and_tank(show):
-    show.change(wind=+1)
-    assert show.wind == 10 and all(p.env.unwrapped.wind_power == 10 for p in show.panels)
-    show.change(tank=-1)
-    assert show.tank == 90 and all(p.tank == 90 for p in show.panels)
-    for _ in range(10):
-        show.change(wind=+1, tank=+1)  # stops at the ends of the lists
-    assert show.wind == demo.WIND_LEVELS[-1] and show.tank == demo.TANKS[-1]
-    for _ in range(10):
-        show.change(wind=-1)
-    assert show.wind == 0
-    show.step()
-
-
 def test_greedy_noise_and_other_model_seed():
     d = Demo(MODELS, tank=80, wind=0, seed=2, model_seed=3, greedy=True, noise=True, scale=0.5)
     for _ in range(20):
@@ -112,31 +98,6 @@ def test_gif(tmp_path, show, monkeypatch):
     assert show.seed == 1  # ready for the next episode
 
 
-def test_keys_change_the_scenario(show):
-    assert demo.handle_key(show, "right") is None
-    assert show.wind == 10
-    demo.handle_key(show, "left")
-    demo.handle_key(show, "left")
-    assert show.wind == 0
-    demo.handle_key(show, "down")
-    assert show.tank == 90
-    demo.handle_key(show, "up")
-    demo.handle_key(show, "up")
-    assert show.tank == 120
-    demo.handle_key(show, "n")
-    assert show.seed == 1
-    demo.handle_key(show, "g")
-    demo.handle_key(show, "s")
-    assert show.greedy and show.noise
-    demo.handle_key(show, "m")
-    assert show.model_seed == 1
-    assert "wind 0" in show.status_line() and "tank 120" in show.status_line()
-    assert demo.handle_key(show, "space") == "pause"
-    assert demo.handle_key(show, "q") == "quit"
-    assert demo.handle_key(show, "escape") == "quit"
-    assert demo.handle_key(show, "x") is None
-
-
 def test_tour_goes_through_the_scenarios(show):
     assert show.tour is None
     show.start_tour()
@@ -150,20 +111,6 @@ def test_tour_goes_through_the_scenarios(show):
     assert len(set(seen)) > 4
     assert show.seed == len(demo.TOUR) + 1  # a new episode every time
     assert all(p.env.unwrapped.wind_power == show.wind for p in show.panels if show.wind)
-
-
-def test_scenario_keys_leave_the_tour(show):
-    show.start_tour(2)
-    demo.handle_key(show, "n")
-    assert show.tour == 3  # n goes on with the tour
-    demo.handle_key(show, "right")
-    assert show.tour is None and show.wind == 15
-    show.next_episode()
-    assert (show.wind, show.tank) == (15, 100)  # stays where the viewer put it
-    demo.handle_key(show, "t")
-    assert show.tour == 0
-    demo.handle_key(show, "t")
-    assert show.tour is None
 
 
 def press(app, action, value=None):
@@ -264,7 +211,7 @@ def test_run_flies_the_chosen_scenario_and_comes_back(show, monkeypatch):
     assert app.mode == "run" and show.seed == 10
 
 
-def test_settings_button_and_keys_while_flying(show):
+def test_settings_button_while_flying(show):
     app = App(show, Settings(episodes=5))
     press(app, "run")
     app.tick()
@@ -274,20 +221,13 @@ def test_settings_button_and_keys_while_flying(show):
     assert app.mode == "run"
     app.click(left + 5, top + 5)
     assert app.mode == "settings"
-
-    assert app.key("return") is None and app.mode == "run"  # enter starts a run too
-    app.key("right")
-    assert show.wind == 10
-    app.key("space")
     steps = show.panels[0].steps
     app.tick()
-    assert show.panels[0].steps == steps  # paused
-    app.key("space")
-    app.tick()
-    assert show.panels[0].steps == steps + 1
-    app.key("b")
-    assert app.mode == "settings"
-    assert app.key("q") == "quit" and app.key("escape") == "quit"
+    assert show.panels[0].steps == steps  # nothing flies behind the panel
+
+
+def test_there_are_no_keys(show):
+    assert not hasattr(App, "key") and not hasattr(demo, "handle_key")
 
 
 def test_start_modes(show):
@@ -300,7 +240,7 @@ def test_start_modes(show):
     assert App(show, mode="tour").demo.tour == 0
 
 
-def test_window_passes_on_clicks_and_keys(show, monkeypatch):
+def test_window_passes_on_clicks_and_ignores_keys(show, monkeypatch):
     import pygame
 
     monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
@@ -323,7 +263,7 @@ def test_window_passes_on_clicks_and_keys(show, monkeypatch):
     monkeypatch.setattr(pygame.event, "get", get)
     demo.run_window(app, fps=1000, max_frames=6)
     assert app.mode == "run"
-    assert (show.tank, show.wind) == (80, 10)
+    assert (show.tank, show.wind) == (80, 5)  # the right arrow did nothing
     assert show.panels[0].steps > 0
 
 

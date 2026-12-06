@@ -450,9 +450,12 @@ python -m scripts.demo --tour                               # tour of the scenar
 python -m scripts.demo --gif runs/demo.gif --episodes 2     # no window, writes a GIF
 ```
 
-It loads the models in `models/` (PPO, PPO + shield, PPO-Lagrangian, PPO-Lagrangian +
-shield, SAC, SAC-Lagrangian). The window opens with a settings panel that is used with the
-mouse:
+It loads the models in `models/`, eight agents in two rows: PPO, PPO + shield, SB3 PPO with
+a fixed penalty (beta 1), SAC, and below them PPO-Lagrangian, PPO-Lagrangian + shield, SB3
+DQN with a fixed penalty (beta 0.1, best checkpoint) and SAC-Lagrangian. DQN always takes
+its greedy action: its "sampled" actions are random exploration moves, not a policy. The
+betas shown are `PENALTY_BETA_PPO` and `PENALTY_BETA_DQN` in `scripts/demo.py`. The window
+opens with a settings panel that is used with the mouse:
 
 | setting | choices |
 |---|---|
@@ -495,9 +498,12 @@ d = 70), 5 seeds each, so the grid and the demo can use them without training ag
 | `sac_tank100_cutoff_wind5_seed*` | SAC | 500k |
 | `sac_tank100_beta0.3_...`, `beta1_...`, `beta2_...` | SAC with a fixed penalty | 500k |
 | `sac_lag_tank100_d70_cutoff_wind5_seed*` | SAC-Lagrangian | 500k |
+| `sb3_ppo_beta0.1_tank100_cutoff_wind5_seed*`, `beta0.3`, `beta1`, `beta2` | SB3 PPO with a fixed penalty | 3M |
+| `sb3_dqn_beta0.1_tank100_cutoff_wind5_seed*`, `beta0.3`, `beta1` | SB3 DQN with a fixed penalty, best checkpoint | 1M |
 
-Each directory is a copy of the run directory: `model.pt`, `eval.json`, `evaluations.csv`
-and `progress.csv`. Loading a model:
+Each directory is a copy of the run directory: `model.pt` (`model.zip` for SB3 PPO,
+`best_model.zip` for SB3 DQN), `eval.json`, `evaluations.csv` and `progress.csv`. Loading a
+model:
 
 ```python
 import torch
@@ -516,6 +522,13 @@ actor = load_actor("models/sac_lag_tank100_d70_cutoff_wind5_seed0/model.pt")
 with torch.no_grad():
     action = actor.sample(torch.as_tensor(obs, dtype=torch.float32))[0].numpy()
     # greedy: actor.mean_action(...).numpy()
+
+# SB3 baselines, obs from make_fuel_lander
+from stable_baselines3 import DQN, PPO
+
+model = PPO.load("models/sb3_ppo_beta1_tank100_cutoff_wind5_seed0/model.zip", device="cpu")
+dqn = DQN.load("models/sb3_dqn_beta0.1_tank100_cutoff_wind5_seed0/best_model.zip", device="cpu")
+action, _ = model.predict(obs, deterministic=False)  # greedy: deterministic=True
 ```
 
 - All of them were trained with the fuel fraction in the observation (9 numbers).

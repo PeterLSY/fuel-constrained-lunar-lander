@@ -6,7 +6,9 @@
     python -m scripts.demo --gif runs/demo.gif --episodes 2      # no window, writes a GIF
 
 Every agent flies the same episode: same terrain, same start, same wind. The models come
-from models/ (main setting: tank 100, cut-off on, wind level 5, d = 70).
+from models/ (main setting: tank 100, cut-off on, wind level 5, d = 70): our PPO and SAC
+(model.pt) and the Stable-Baselines3 baselines with a fixed fuel penalty (.zip). DQN always
+takes its greedy action, because its "sampled" actions are only random exploration moves.
 
 The window opens with a settings panel, used with the mouse: wind level, tank size, sampled
 or greedy actions, sensor noise, the number of episodes, the seed of the first episode and
@@ -26,6 +28,7 @@ from pathlib import Path
 import numpy as np
 import torch
 from PIL import Image, ImageDraw, ImageFont
+from stable_baselines3 import DQN, PPO
 
 from fuel_lander.agents.ppo import load_actor_critic
 from fuel_lander.agents.sac import load_actor
@@ -36,15 +39,41 @@ from fuel_lander.envs.shield import make_shielded_lander
 from fuel_lander.envs.wind import wind_kwargs
 from fuel_lander.evaluation.episodes import landed_on_pad
 
-# label, directory in models/ without _seed<k>, kind of model, shield around the env
+# fixed penalty r - beta * fuel of the SB3 baselines shown in the demo
+PENALTY_BETA_PPO = 1
+PENALTY_BETA_DQN = 0.1
+
+# label, directory in models/ without _seed<k>, kind of model, shield around the env.
+# Shown in rows of COLUMNS: no constraint, the shield, the fixed penalty, SAC in the
+# first row, their constrained or penalized counterparts in the second.
 AGENTS = [
     ("PPO", "ppo_tank100_cutoff_wind5", "ppo", False),
     ("PPO + shield", "ppo_tank100_shield_cutoff_wind5", "ppo", True),
+    (
+        f"PPO + penalty (beta {PENALTY_BETA_PPO:g})",
+        f"sb3_ppo_beta{PENALTY_BETA_PPO:g}_tank100_cutoff_wind5",
+        "sb3_ppo",
+        False,
+    ),
     ("SAC", "sac_tank100_cutoff_wind5", "sac", False),
     ("PPO-Lagrangian", "ppo_lag_tank100_d70_cutoff_wind5", "ppo", False),
     ("PPO-Lagrangian + shield", "ppo_lag_tank100_d70_shield_cutoff_wind5", "ppo", True),
+    (
+        f"DQN + penalty (beta {PENALTY_BETA_DQN:g}), greedy",
+        f"sb3_dqn_beta{PENALTY_BETA_DQN:g}_tank100_cutoff_wind5",
+        "sb3_dqn",
+        False,
+    ),
     ("SAC-Lagrangian", "sac_lag_tank100_d70_cutoff_wind5", "sac", False),
 ]
+
+# the file of each kind of model: DQN uses the best checkpoint, its final models collapse
+MODEL_FILES = {
+    "ppo": "model.pt",
+    "sac": "model.pt",
+    "sb3_ppo": "model.zip",
+    "sb3_dqn": "best_model.zip",
+}
 
 WIND_LEVELS = [0, 5, 10, 15, 20]
 TANKS = [70, 80, 90, 100, 120, 150]
@@ -77,7 +106,7 @@ TOUR = [
     (0, 120, False, False, "no wind, bigger tank"),
 ]
 
-COLUMNS = 3
+COLUMNS = 4
 BAR_HEIGHT = 34
 MAX_EPISODES = 50
 # frames the finished episode stays on screen before the next one starts
@@ -95,8 +124,24 @@ def outcome(env, terminated, ran_dry):
     return DRY_CRASH if ran_dry else CRASHED
 
 
+def model_path(models_dir, prefix, kind, seed):
+    """Where the model of an agent and training seed is."""
+    return Path(models_dir) / f"{prefix}_seed{seed}" / MODEL_FILES[kind]
+
+
 def make_policy(kind, path):
-    """act(obs, greedy) -> action for a model.pt of our PPO or SAC."""
+    """act(obs, greedy) -> action for a model of our PPO or SAC, or of SB3's PPO or DQN."""
+    if kind in ("sb3_ppo", "sb3_dqn"):
+        model = (PPO if kind == "sb3_ppo" else DQN).load(path, device="cpu")
+        always_greedy = kind == "sb3_dqn"
+
+        def act(obs, greedy):
+            # SB3 samples with torch's generator, like our PPO, so replays look the same
+            action, _ = model.predict(obs, deterministic=greedy or always_greedy)
+            return int(action)
+
+        return act
+
     if kind == "ppo":
         net = load_actor_critic(path)
 
@@ -201,7 +246,7 @@ class Demo:
     """All panels plus the settings the viewer can change."""
 
     def __init__(
-        self, models_dir, tank, wind, seed, model_seed=0, greedy=False, noise=False, scale=0.8
+        self, models_dir, tank, wind, seed, model_seed=0, greedy=False, noise=False, scale=0.6
     ):
         self.models_dir = Path(models_dir)
         self.tank = tank
@@ -255,7 +300,7 @@ class Demo:
         self.panels = []
         self.missing = []
         for label, prefix, kind, shield in AGENTS:
-            path = self.models_dir / f"{prefix}_seed{self.model_seed}" / "model.pt"
+            path = model_path(self.models_dir, prefix, kind, self.model_seed)
             if not path.exists():
                 self.missing.append(label)
                 continue
@@ -606,7 +651,7 @@ def main(argv=None):
     parser.add_argument("--run", action="store_true", help="skip the settings panel")
     parser.add_argument("--tour", action="store_true", help="fly the tour of the scenarios")
     parser.add_argument("--models-dir", type=str, default="models")
-    parser.add_argument("--scale", type=float, default=0.8, help="size of a panel (1 = 600x400)")
+    parser.add_argument("--scale", type=float, default=0.6, help="size of a panel (1 = 600x400)")
     parser.add_argument("--fps", type=int, default=50)
     parser.add_argument("--gif", type=str, default=None, help="write a GIF instead of a window")
     args = parser.parse_args(argv)

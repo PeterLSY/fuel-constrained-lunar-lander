@@ -19,9 +19,23 @@ def show():
 
 
 def test_every_agent_has_a_model():
-    for _, prefix, _, _ in AGENTS:
+    for _, prefix, kind, _ in AGENTS:
         for seed in range(demo.MODEL_SEEDS):
-            assert os.path.exists(f"{MODELS}/{prefix}_seed{seed}/model.pt")
+            assert os.path.exists(demo.model_path(MODELS, prefix, kind, seed))
+
+
+def test_sb3_baselines_are_shown():
+    kinds = {kind for _, _, kind, _ in AGENTS}
+    assert {"ppo", "sac", "sb3_ppo", "sb3_dqn"} <= kinds
+    assert len(AGENTS) == 2 * demo.COLUMNS  # two full rows
+
+
+def test_dqn_is_always_greedy():
+    prefix = next(prefix for _, prefix, kind, _ in AGENTS if kind == "sb3_dqn")
+    act = demo.make_policy("sb3_dqn", demo.model_path(MODELS, prefix, "sb3_dqn", 0))
+    env = make_fuel_lander(100, cutoff=True)
+    obs, _ = env.reset(seed=0)
+    assert all(act(obs, greedy=False) == act(obs, greedy=True) for _ in range(20))
 
 
 def test_all_panels_fly_the_same_episode(show):
@@ -40,7 +54,7 @@ def test_frame_has_all_panels_and_the_status_line(show):
     for _ in range(30):
         show.step()
     frame = show.frame()
-    assert frame.shape == (2 * 200 + demo.BAR_HEIGHT, 3 * 300, 3)
+    assert frame.shape == (2 * 200 + demo.BAR_HEIGHT, 4 * 300, 3)
     assert frame.dtype == np.uint8
     assert all(p.fuel_left < 100 for p in show.panels)  # they are burning fuel
     assert "wind 5" in show.status_line() and "tank 100" in show.status_line()
@@ -93,7 +107,7 @@ def test_gif(tmp_path, show, monkeypatch):
     path = tmp_path / "out" / "demo.gif"
     demo.save_gif(show, path, episodes=1, every=10)
     image = Image.open(path)
-    assert image.size == (900, 400 + demo.BAR_HEIGHT)
+    assert image.size == (1200, 400 + demo.BAR_HEIGHT)
     assert image.n_frames > 5
     assert show.seed == 1  # ready for the next episode
 

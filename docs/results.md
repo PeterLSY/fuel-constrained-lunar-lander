@@ -9,7 +9,7 @@ reproduce them are at the end.
 The Week 3 sections come first. The Week 1 and 2 sections below them used a 260 tank, no
 wind and no engine cut-off, so their fuel numbers are not comparable with the main setting.
 
-## Main comparison: fixed penalty (Week 3)
+## Main comparison: fixed penalty (Weeks 3 and 4)
 
 Main setting, agreed in Week 3: tank 100, engine cut-off on (`cutoff=True`), wind level 5,
 budget d = 70, 5 seeds, mean +- 95% CI over seeds. Training and evaluation use the same
@@ -23,6 +23,7 @@ PPO, 3M steps (like PPO-Lagrangian), final model. Sampled actions are the main r
 | 0.1 | 90% +- 4% | 265 +- 10 | 82.5 +- 4.6 | 96% +- 2% | 6% +- 4% | 0% | 0.91M +- 0.28M |
 | 0.3 | 88% +- 6% | 259 +- 17 | 82.3 +- 5.1 | 93% +- 7% | 7% +- 6% | 0% | 0.90M +- 0.22M |
 | 1.0 | 85% +- 2% | 252 +- 6 | 77.9 +- 3.0 | 85% +- 12% | 11% +- 3% | 0% | 0.99M +- 0.55M |
+| 2.0 | 64% +- 11% | 207 +- 35 | 69.0 +- 5.9 | 46% +- 31% | 24% +- 14% | 0% | 2.70M (1 of 5 seeds) |
 
 The same PPO agents with greedy actions:
 
@@ -31,6 +32,7 @@ The same PPO agents with greedy actions:
 | 0.1 | 67% +- 48% | 97.4 +- 2.4 | 100% | 32% +- 48% |
 | 0.3 | 69% +- 33% | 97.1 +- 2.5 | 99% | 27% +- 37% |
 | 1.0 | 93% +- 4% | 93.7 +- 4.4 | 99% | 3% +- 4% |
+| 2.0 | 70% +- 15% | 79.0 +- 7.4 | 76% +- 18% | 0% |
 
 DQN, 1M steps, greedy actions (DQN's sampled actions are epsilon-greedy):
 
@@ -40,20 +42,42 @@ DQN, 1M steps, greedy actions (DQN's sampled actions are epsilon-greedy):
 | 0.3 | 20% +- 19% | 91.1 +- 14.4 | 90% +- 23% | 75% +- 23% | 53% +- 53% | 0% |
 | 1.0 | 10% +- 17% | 89.6 +- 18.8 | 85% +- 33% | 81% +- 28% | 55% +- 51% | 0% |
 
-PPO-Lagrangian and the shield variants go in the same table once they are run at this
-setting.
+Next to the other methods at the same setting (sampled, 5 seeds; PPO, PPO-Lagrangian and
+the fixed lambda runs are our own PPO, from `docs/lagrangian.md`):
 
-- No fixed penalty meets d = 70. PPO stays at 78-83 fuel and 85-96% of the episodes go over
-  70. On this tank beta is a weak lever: going from 0.1 to 1.0 saves about 5 fuel and costs
-  about 5 points of success (90% to 85%), with more crashes (6% to 11%). On the 260 tank
-  (Week 2) the same change cut fuel from about 255 to 80, so here the tank, not the penalty,
-  is what limits the fuel.
+| agent | success | fuel | steps to 70% |
+|---|---|---|---|
+| PPO, no constraint | 91% +- 4% | 83.6 | 1.05M |
+| SB3 PPO, beta 1 | 85% +- 2% | 77.9 | 0.99M |
+| our PPO, lambda fixed at 1 | 81% +- 3% | 77.5 | 1.05M |
+| SB3 PPO, beta 2 | 64% +- 11% | 69.0 | 2.70M, 1 of 5 seeds |
+| our PPO, lambda fixed at 2 | 65% +- 27% | 70.3 | 2.21M, 3 of 5 seeds |
+| our PPO, lambda fixed at 3 | 0% | - | never |
+| PPO-Lagrangian (learned lambda) | 78% +- 4% | 71.5 | 1.01M |
+
+- A fixed penalty can reach d = 70, but only at the right beta and at a price. Up to beta = 1
+  PPO stays at 78-83 fuel and 85-96% of the episodes go over 70. At beta = 2 the mean fuel is
+  at the budget (69.0 +- 5.9), but success drops to 64% and only one seed reaches 70% success
+  during training (at 2.7M steps), against 1M steps for every beta up to 1. Suyang's PPO
+  with lambda fixed at 2 gives the same picture, and at 3 it never learns to land.
+- PPO-Lagrangian reaches the same budget (71.5, at it within the CI) with 78% success and
+  learns as fast as unconstrained PPO. Its lambda starts at 0, so the agent learns to land
+  first and fuel gets expensive afterwards; a fixed beta that is large enough to meet the
+  budget makes fuel expensive from the first step. So the learned multiplier is better
+  because it finds the price on its own and learns faster, not because a fixed penalty can
+  not reach the budget.
+- Below beta = 2, beta is a weak lever on this tank: going from 0.1 to 1.0 saves about 5
+  fuel and costs about 5 points of success (90% to 85%), with more crashes (6% to 11%). On the
+  260 tank (Week 2) the same change cut fuel from about 255 to 80, so here the tank, not the
+  penalty, is what limits the fuel at small beta.
 - The sampled PPO policies never run out of fuel. Their failures are crashes and landings
   next to the pad.
-- Greedy actions burn almost the whole tank (94-97 of 100). At beta 0.1 and 0.3 that ends in
-  an out-of-fuel crash in about 30% of the episodes, with a large spread between seeds (8% to
-  97% success). This supports sampled actions as the main PPO result.
-- PPO reaches 70% success (sampled, during training) after 0.9-1.0M steps for every beta.
+- Up to beta = 1, greedy actions burn almost the whole tank (94-97 of 100). At beta 0.1 and
+  0.3 that ends in an out-of-fuel crash in about 30% of the episodes, with a large spread
+  between seeds (8% to 97% success). This supports sampled actions as the main PPO result.
+  At beta = 2 greedy actions burn 79 and nobody runs dry.
+- PPO reaches 70% success (sampled, during training) after 0.9-1.0M steps for every beta up
+  to 1. At beta = 2 the success during training is still at 0-5% after 1.1M steps.
 - DQN does not learn this setting. Not one seed reaches 70% success at any point; the best
   checkpoints land 0-63% of the time (per seed) and every final model 0%. Its greedy policy
   swings between hovering until the tank is empty and barely braking at all.
@@ -174,7 +198,7 @@ result for PPO (greedy best checkpoint for DQN), 5 seeds. Still open:
 
 ## Reproducing
 
-Week 3 (seeds 0-4, beta in 0.1 0.3 1):
+Weeks 3 and 4 (seeds 0-4, beta in 0.1 0.3 1 for PPO and DQN, and 2 for PPO):
 
 ```
 # main comparison
@@ -191,7 +215,7 @@ python -m scripts.calibrate_budgets --cutoff                    # Week 1 agents,
 python -m scripts.calibrate_budgets --agents "runs/sb3_ppo_cutoff_seed*" --cutoff --wind 5 --mode sampled
 
 # tables
-python -m scripts.summarize_runs "runs/sb3_ppo_beta0.1_tank100_cutoff_wind5_seed*" "runs/sb3_ppo_beta0.3_tank100_cutoff_wind5_seed*" "runs/sb3_ppo_beta1_tank100_cutoff_wind5_seed*" --cost-limit 70
+python -m scripts.summarize_runs "runs/sb3_ppo_beta0.1_tank100_cutoff_wind5_seed*" "runs/sb3_ppo_beta0.3_tank100_cutoff_wind5_seed*" "runs/sb3_ppo_beta1_tank100_cutoff_wind5_seed*" "runs/sb3_ppo_beta2_tank100_cutoff_wind5_seed*" --cost-limit 70
 python -m scripts.summarize_runs "runs/sb3_dqn_beta0.1_tank100_cutoff_wind5_seed*" "runs/sb3_dqn_beta0.3_tank100_cutoff_wind5_seed*" "runs/sb3_dqn_beta1_tank100_cutoff_wind5_seed*" --cost-limit 70 --mode greedy --model best
 ```
 

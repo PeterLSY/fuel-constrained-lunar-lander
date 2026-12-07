@@ -89,6 +89,59 @@ the fixed lambda runs are our own PPO, from `docs/lagrangian.md`):
   running dry and landing too hard, and DQN keeps overshooting from one to the other.
   These two runs are single seeds, so they show the direction, not the size of the effect.
 
+## Generalization grid (Week 4)
+
+Every model in `models/` (18 agents, 5 seeds each, all trained at tank 100 and wind level 5)
+tested without retraining on tanks 80 / 100 / 120 x wind levels 0 / 5 / 10 / 15 / 20, with
+the cut-off on, 100 episodes per model and cell on seeds 10_000+, sampled actions (DQN
+greedy, best checkpoint). Shield models keep their shield. The tank 100 / wind 5 cell
+repeats each model's own evaluation episode by episode (checked in `tests/test_grid.py`), so
+it matches the main tables. Mean +- 95% CI over seeds:
+
+| agent | trained setting (100, wind 5) | smaller tank (80, wind 5) | out-of-fuel crashes at 80 | wind 10 | wind 15 | wind 20 |
+|---|---|---|---|---|---|---|
+| PPO | 91% +- 4% | 50% +- 20% | 43% +- 23% | 69% +- 7% | 41% +- 5% | 21% +- 3% |
+| PPO + shield | 91% +- 3% | 78% +- 5% | 2% +- 1% | 68% +- 8% | 40% +- 6% | 22% +- 3% |
+| PPO + penalty, beta 0.3 | 88% +- 6% | 55% +- 32% | 33% +- 36% | 66% +- 4% | 41% +- 7% | 22% +- 7% |
+| PPO + penalty, beta 1 | 85% +- 2% | 74% +- 16% | 17% +- 20% | 62% +- 5% | 38% +- 6% | 20% +- 3% |
+| PPO + penalty, beta 2 | 64% +- 11% | 66% +- 11% | 1% +- 1% | 42% +- 7% | 28% +- 8% | 17% +- 4% |
+| PPO-Lagrangian | 78% +- 4% | 78% +- 3% | 1% +- 1% | 52% +- 8% | 29% +- 3% | 18% +- 6% |
+| PPO-Lagrangian + shield | 81% +- 5% | 79% +- 4% | 2% +- 1% | 53% +- 5% | 32% +- 5% | 18% +- 4% |
+| SAC | 89% +- 11% | 71% +- 10% | 15% +- 10% | 81% +- 13% | 65% +- 15% | 48% +- 14% |
+| SAC-Lagrangian | 76% +- 26% | 72% +- 25% | 6% +- 6% | 70% +- 27% | 61% +- 22% | 47% +- 18% |
+| DQN + penalty, beta 0.1 | 27% +- 34% | 20% +- 25% | 13% +- 19% | 20% +- 25% | 13% +- 17% | 6% +- 8% |
+
+The wind columns are at tank 100. Heat maps of every cell: `docs/figures/grid_success.png`
+(success), `grid_fuel.png` (mean fuel), `grid_dry_crash.png` (out-of-fuel crashes) and
+`grid_random_wind.png` (random against fixed wind in training). All numbers, including the
+agents not in the table, are in `runs/grid/summary.json`.
+
+- **A smaller tank separates the methods; this is where the budget pays off.** Agents that
+  burn more than 80 at the training setting run dry on a tank of 80: plain PPO drops from 91%
+  to 50%, with 43% of the episodes ending in an out-of-fuel crash, and the small betas do the
+  same. Agents trained to stay under a budget have the reserve built in and do not notice
+  the smaller tank: PPO-Lagrangian 78% on both tanks, PPO + penalty at beta 2 66%, both with
+  1% out-of-fuel crashes. This is the reserve F - d of the proposal at work.
+- **The shield gives an unconstrained agent the same protection at test time.** PPO + shield
+  holds 78% at tank 80 with 2% out-of-fuel crashes. On the tank it trained with it changes
+  nothing (91% with and without).
+- **A bigger tank does not help anybody.** At 120 every agent lands about as often as at 100
+  (within 6 points). The PPO-based agents use the same fuel; SAC uses up to 8 units more,
+  without landing more often. Fuel is not what limits them there.
+- **Wind is the hard part, and it is about control, not fuel.** At tank 100 every PPO-based
+  agent falls to about 40% at wind 15 and about 20% at wind 20, while out-of-fuel crashes
+  stay at 0-3%. The agents miss the pad or crash with fuel left. PPO-Lagrangian is 10-15
+  points below PPO at wind 10 and 15: flying on less fuel leaves less room to correct.
+- **SAC holds up best in wind:** 65% at wind 15 and 48% at wind 20, against 41% and 21% for
+  PPO, and SAC-Lagrangian almost as well. Its seeds vary more (CIs of 10-27 points). With a
+  continuous throttle the agent can make small corrections without spending a full
+  main-engine frame.
+- **Random wind in training does not generalize better.** PPO and PPO-Lagrangian trained on
+  random wind levels (0-5 widened to 0-15) are within 5 points of the fixed-wind agents in
+  every cell at tanks 100 and 120. Random-wind PPO burns about 4 units more (87 against 84
+  at the training setting) and does worse at tank 80 (35% against 50%).
+- **DQN stays far below** the others in every cell (at most 31%).
+
 ## Budget calibration with the cut-off (Week 3)
 
 The Week 1 calibration was done without the cut-off. Two checks:
@@ -208,6 +261,9 @@ python -m scripts.train_sb3_penalty --algo dqn --beta 0.3 --seed 0 --capacity 10
 # DQN with one difficulty at a time (seed 0 only)
 python -m scripts.train_sb3_penalty --algo dqn --beta 0.3 --seed 0 --capacity 100 --cutoff
 python -m scripts.train_sb3_penalty --algo dqn --beta 0.3 --seed 0 --cutoff --wind 5
+
+# generalization grid: every model in models/, then the heat maps (about 25 min)
+python -m scripts.generalization_grid
 
 # calibration with the cut-off
 python -m scripts.sb3_ppo_reference --seed 0 --cutoff

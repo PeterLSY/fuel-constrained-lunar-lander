@@ -582,7 +582,16 @@ It reads `eval.json` (sampled / greedy sections, or an older single summary, whi
 greedy) and `evaluations.csv` where it exists, and writes `runs/summary.json` and, with
 `--plot`, `runs/summary_curves.png`. Metrics a run does not have are shown as `-`.
 
-Results so far (baselines, budget calibration, penalty sweep) are in `docs/results.md`.
+Generalization grid: every model in `models/` on tanks 80 / 100 / 120 x wind levels 0-20,
+100 episodes per cell (about 25 minutes on 11 cores; finished models are skipped on a rerun):
+
+```
+python -m scripts.generalization_grid               # writes runs/grid/ and docs/figures/grid_*.png
+python -m scripts.generalization_grid --plot-only   # only redraw the heat maps
+```
+
+Results so far (baselines, budget calibration, penalty sweep, generalization grid) are in
+`docs/results.md`.
 The from-scratch agents in the setting of the main comparison (PPO and PPO-Lagrangian with
 and without the shield on tanks of 100 and 80, the shield margin, the learned lambda against
 a fixed one, the step size and PID update of lambda, the budget d) are in

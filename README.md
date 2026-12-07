@@ -284,6 +284,17 @@ Return, fuel and lambda during training:
 python -m scripts.plot_lagrangian "runs/ppo_lag_tank260_d120_seed*" --cost-limit 120
 ```
 
+The figures of the report (learning curves of the main comparison, lambda, fixed against
+learned lambda, the observation ablation, SAC) are drawn from the saved runs and written to
+`docs/figures/`:
+
+```
+python -m scripts.make_figures
+```
+
+It takes the runs from `models/`, and from `runs/` for the ones that are not copied there.
+A figure is skipped when one of its runs is missing.
+
 SB3 DQN baseline on the original `LunarLander-v3` (rl-baselines3-zoo hyperparameters),
 written to `runs/sb3_dqn_seed<seed>/` in the same format:
 
@@ -410,6 +421,11 @@ burned more than 70:
 | SAC, beta 2 | 89% +- 6% | 74.1 +- 3.3 | 60% +- 18% | 3% +- 2% | 0.18M +- 0.06M |
 | SAC-Lagrangian | 76% +- 27% | 72.7 +- 2.7 | 47% +- 11% | 9% +- 14% | 0.16M +- 0.09M (4 of 5 seeds) |
 
+![SAC with a fixed penalty against SAC-Lagrangian](docs/figures/sac_comparison.png)
+
+Test episodes during training (20 per evaluation), mean over the 5 seeds. The band is the
+95% CI of SAC-Lagrangian, it is wide because of seed 3.
+
 - A larger beta saves fuel and costs no success up to beta = 2: the fuel goes from 89 to 74
   at 89-92% success. No beta here brings the mean down to 70, with beta = 2 the agent still
   burns more than 70 in 60% of the episodes.
@@ -495,6 +511,8 @@ d = 70), 5 seeds each, so the grid and the demo can use them without training ag
 | `ppo_lag_tank100_d70_shield_cutoff_wind5_seed*` | PPO-Lagrangian, trained with the shield | 3M |
 | `ppo_tank100_cutoff_rwind0-5to15_wind5_seed*` | PPO, trained with random wind | 3M |
 | `ppo_lag_tank100_d70_cutoff_rwind0-5to15_wind5_seed*` | PPO-Lagrangian, trained with random wind | 3M |
+| `ppo_lag_tank100_d70_fixed1_...`, `fixed2_...`, `fixed3_...` | PPO with lambda fixed at 1, 2, 3 | 3M |
+| `ppo_tank100_nofuelobs_...`, `ppo_lag_tank100_d70_nofuelobs_...` | PPO and PPO-Lagrangian without the fuel in the observation | 3M |
 | `sac_tank100_cutoff_wind5_seed*` | SAC | 500k |
 | `sac_tank100_beta0.3_...`, `beta1_...`, `beta2_...` | SAC with a fixed penalty | 500k |
 | `sac_lag_tank100_d70_cutoff_wind5_seed*` | SAC-Lagrangian | 500k |
@@ -531,11 +549,23 @@ dqn = DQN.load("models/sb3_dqn_beta0.1_tank100_cutoff_wind5_seed0/best_model.zip
 action, _ = model.predict(obs, deterministic=False)  # greedy: deterministic=True
 ```
 
-- All of them were trained with the fuel fraction in the observation (9 numbers).
+- All of them were trained with the fuel fraction in the observation (9 numbers), except
+  the `_nofuelobs` ones (8 numbers). Build the env of those with `observe_fuel=False`.
 - The `_shield` models were trained and tested with the shield around the env, their
   `eval.json` is with the shield on.
 - `summarize_runs` and `evaluate_shield` take these directories like run directories, for
   example `python -m scripts.summarize_runs "models/ppo_lag_tank100_d70_cutoff_wind5_seed*" --cost-limit 70`.
+
+To test saved PPO models again on other episodes than the 100 of their `eval.json`:
+
+```
+python -m scripts.evaluate_models "models/ppo_lag_tank100_d70_cutoff_wind5_seed*" --episodes 1000 --seed 30000
+```
+
+Every agent is tested in the setting it was trained in (tank, cut-off, wind, shield and
+observation are read from its `eval.json`), with sampled and with greedy actions. 1000
+episodes from seed 30000 are the defaults, one agent takes about a minute. The script prints
+the mean +- 95% CI over the agents and writes the rest to `runs/model_eval.json`.
 
 ## Evaluation
 
@@ -570,7 +600,9 @@ every `eval_every` steps on its own seeds, writes `evaluations.csv` and keeps th
 sample-efficiency metric. `periodic.PeriodicEval` writes the same `evaluations.csv` for the
 from-scratch agents, it is passed to `PPO.learn` as the `callback`. Our PPO only changes
 the policy between rollouts, so its rows are up to one rollout (16384 steps with 16 envs)
-later than the multiples of `eval_every`.
+later than the multiples of `eval_every`. Every evaluation flies the same 20 episodes
+(seeds 20000 to 20019). For our PPO agents these 20 are harder than most, so the curves are
+below the final tables (`docs/lagrangian.md`).
 
 To compare groups of runs (mean +- 95% CI over seeds, `label=` is optional):
 
@@ -594,5 +626,5 @@ Results so far (baselines, budget calibration, penalty sweep, generalization gri
 `docs/results.md`.
 The from-scratch agents in the setting of the main comparison (PPO and PPO-Lagrangian with
 and without the shield on tanks of 100 and 80, the shield margin, the learned lambda against
-a fixed one, the step size and PID update of lambda, the budget d) are in
-`docs/lagrangian.md`.
+a fixed one, the step size and PID update of lambda, the budget d, the agents without the
+fuel in the observation) are in `docs/lagrangian.md`.

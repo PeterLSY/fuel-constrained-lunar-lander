@@ -2,8 +2,9 @@
 
 From-scratch PPO and PPO-Lagrangian in the setting of the main comparison: tank 100, engine
 cut-off on, wind level 5, budget d = 70 for the expected fuel per episode. The same four
-agents were also trained on a tank of 80, and PPO-Lagrangian with lambda fixed instead of
-learned. All runs are 3M steps with 16 envs. Results are
+agents were also trained on a tank of 80, PPO-Lagrangian with lambda fixed instead of
+learned, and PPO and PPO-Lagrangian without the fuel in the observation. All runs are 3M
+steps with 16 envs. Results are
 from 100 test episodes per seed on seeds 10000+, with sampled actions unless it says greedy,
 given as mean +- 95% CI over seeds. "Success" means at rest on the pad. The environment
 settings themselves are explained in `docs/environment.md`.
@@ -24,12 +25,32 @@ during training and in the evaluation.
   (71.5 instead of 83.6) and lands 13 points less often. Its mean fuel is at the budget
   within the CI, a little above 70.
 - The lost landings are crashes, not empty tanks: 17% of the episodes crash instead of 4%,
-  and no agent runs out of fuel. The agent brakes later and harder to save fuel.
-- The shield makes no difference here. No agent runs dry on the tank it trained with, so
-  the shield has nothing to protect (same as in `docs/environment.md`).
+  and out-of-fuel crashes are 1 in 500 episodes for both agents. The agent brakes later and
+  harder to save fuel.
+- The shield makes no difference here. The agents hardly ever run dry on the tank they
+  trained with, so the shield has nothing to protect (same as in `docs/environment.md`).
 - The constraint is on the mean, so about 60% of the PPO-Lagrangian episodes are still over
   70. The violation rate has to be read together with the mean fuel.
 - Learning speed is about the same for all four, 0.8M to 1.05M steps to 70% success.
+
+![Success rate and fuel during training](figures/main_comparison.png)
+
+Success rate and fuel of the test episodes during training: 20 sampled episodes per
+evaluation, mean over the 5 seeds, the band is the 95% CI. These are other episodes than
+the 100 of the table, so the last points are not the numbers of the table.
+
+The curves are lower than the table. Every evaluation flies the same 20 episodes (seeds
+20000 to 20019), and these 20 are harder than most: the final agents land 84% (PPO) and 64%
+(PPO-Lagrangian) of them, against 92% and 79% on 1000 other episodes (see "Fuel not in the
+observation" below). All agents fly the same 20, so the curves can be compared with each
+other, but "steps to 70%" means 70% on these 20 episodes.
+
+![Fuel of the training episodes and lambda](figures/lambda.png)
+
+Fuel of the training episodes and lambda for every seed. Lambda stays at 0 as long as the
+agents burn less than 70 (the first 0.2M steps), and it is still rising slowly at 3M steps.
+The lower row is SAC-Lagrangian on the continuous lander (stretch goal, see the README).
+The figures are drawn by `python -m scripts.make_figures`.
 
 ### Greedy actions
 
@@ -181,6 +202,8 @@ which is PPO with a fixed penalty of lambda per unit of fuel. Main setting, tank
 | fixed at 3 | 0% | -58 +- 6 | 14.8 +- 1.8 | 0% | 100% | never | 0% |
 | learned, ends at 1.7 - 2.5 | 78% +- 4% | 234 +- 10 | 71.5 +- 2.1 | 61% | 17% | 1.01M +- 0.21M | 90% +- 5% |
 
+![Fixed and learned lambda during training](figures/fixed_lambda.png)
+
 - A fixed penalty can reach the budget: with lambda = 2 the fuel ends at 70.3. But the value
   has to be found by a sweep and the range that works is narrow. 1 is too small (77.5 fuel).
   3 is too big, the agent never learns to land: it hardly fires (15 fuel) and every episode
@@ -240,6 +263,55 @@ Success and mean fuel, PPO-Lagrangian with dual ascent, step 0.001:
 - d = 60 is out of reach. The fuel stops near 69 while lambda keeps rising above 3, so
   about 68-70 units is what a landing needs on this task.
 
+## Fuel not in the observation (5 seeds)
+
+The ablation of the proposal. The same two agents trained with `--no-fuel-obs`: they get
+the 8 numbers of the original lander and not the fuel left in the tank. Everything else is
+the main setting. The tank still runs empty and PPO-Lagrangian still gets the fuel cost of
+every step, only the reading is gone.
+
+| agent | success | return | fuel | episodes over d | crash | steps to 70% | greedy success | greedy out-of-fuel crash |
+|---|---|---|---|---|---|---|---|---|
+| PPO | 91% +- 4% | 268 +- 3 | 83.6 +- 1.6 | 97% | 4% | 1.05M +- 0.24M | 81% +- 8% | 16% |
+| PPO, fuel not observed | 93% +- 3% | 271 +- 6 | 88.3 +- 5.6 | 97% | 3% | 1.05M +- 0.21M | 60% +- 41% | 38% |
+| PPO-Lagrangian | 78% +- 4% | 234 +- 10 | 71.5 +- 2.1 | 61% | 17% | 1.01M +- 0.21M | 90% +- 5% | 0% |
+| PPO-Lagrangian, fuel not observed | 85% +- 2% | 251 +- 5 | 74.0 +- 2.0 | 77% | 11% | 0.95M +- 0.12M | 94% +- 3% | 0% |
+
+In this table PPO-Lagrangian lands 7 points more often without the reading than with it.
+We did not expect that, so all 20 agents were tested again on 1000 new episodes each (seeds
+30000+, `scripts.evaluate_models`):
+
+| agent, 1000 episodes each | success | fuel | episodes over d | greedy success | greedy out-of-fuel crash |
+|---|---|---|---|---|---|
+| PPO | 92% +- 3% | 84.1 +- 1.9 | 97% | 84% +- 7% | 13% |
+| PPO, fuel not observed | 94% +- 2% | 88.3 +- 5.2 | 98% | 61% +- 41% | 37% |
+| PPO-Lagrangian | 79% +- 6% | 72.7 +- 1.6 | 64% | 91% +- 5% | 0% |
+| PPO-Lagrangian, fuel not observed | 83% +- 4% | 74.4 +- 2.8 | 77% | 95% +- 2% | 0% |
+
+![With and without the fuel in the observation](figures/no_fuel_obs.png)
+
+- With sampled actions the reading makes no clear difference. Both agents learn to land
+  without it, as fast as with it (about 1.0M steps to 70%), and PPO-Lagrangian still brings
+  the fuel down to a little over the budget (74.4, with the reading 72.7). The fuel is held
+  down by the price lambda puts on every unit of it, the agent does not have to see the
+  tank for that.
+- The 7 points do not hold up. On 1000 episodes the gap is 3 points (83% against 79%) and
+  the CIs overlap. The agents without the reading also burn a little more, and in all our
+  tables more fuel goes with more landings. In the evaluations during training the two are
+  about the same: over the second half of training 70% success on 73.1 fuel without the
+  reading, 68% on 72.9 with it.
+- PPO without the reading burns more, 88 instead of 84, and the seeds differ more (84 to 95
+  instead of 83 to 86). The CIs overlap here too.
+- The reading matters when the tank really runs out, and in this setting that only happens
+  with greedy actions. Greedy PPO with the reading empties the tank in the air in 6% to 17%
+  of the 1000 episodes, depending on the seed. Without it the five seeds give 3%, 17%, 30%,
+  44% and 92%, and the last one lands 7% of the time. With 5 seeds the CI of the mean is too
+  wide to say how much worse it is on average, but the agents are far less alike.
+  PPO-Lagrangian has learned to save fuel and runs dry in under 1% of the episodes, with or
+  without the reading.
+- All of this is on the tank the agents trained with. Whether the reading helps on a smaller
+  tank at test time was not tested.
+
 ## Reproducing
 
 ```
@@ -256,6 +328,13 @@ python -m scripts.train_ppo_lagrangian --seed 0 --capacity 100 --cost-limit 70 -
 # fixed lambda (seeds 0-4, values 1 2 3), goes to runs/ppo_lag_tank100_d70_fixed2_cutoff_wind5_seed0
 python -m scripts.train_ppo_lagrangian --seed 0 --capacity 100 --cost-limit 70 --cutoff --wind 5 --total-steps 3000000 --lambda-lr 0 --lambda-init 2
 
+# without the fuel in the observation (seeds 0-4)
+python -m scripts.train_ppo --seed 0 --capacity 100 --cost-limit 70 --cutoff --wind 5 --total-steps 3000000 --no-fuel-obs
+python -m scripts.train_ppo_lagrangian --seed 0 --capacity 100 --cost-limit 70 --cutoff --wind 5 --total-steps 3000000 --no-fuel-obs
+
+# saved models on 1000 new episodes
+python -m scripts.evaluate_models "models/ppo_lag_tank100_d70_cutoff_wind5_seed*" "models/ppo_lag_tank100_d70_nofuelobs_cutoff_wind5_seed*"
+
 # tables
 python -m scripts.summarize_runs "runs/ppo_tank100_cutoff_wind5_seed*" "runs/ppo_tank100_shield_cutoff_wind5_seed*" "runs/ppo_lag_tank100_d70_cutoff_wind5_seed*" "runs/ppo_lag_tank100_d70_shield_cutoff_wind5_seed*" --cost-limit 70
 python -m scripts.summarize_runs "runs/ppo_lag_tank100_d70_fixed1_cutoff_wind5_seed*" "runs/ppo_lag_tank100_d70_fixed2_cutoff_wind5_seed*" "runs/ppo_lag_tank100_d70_fixed3_cutoff_wind5_seed*" --cost-limit 70
@@ -270,3 +349,7 @@ python -m scripts.train_ppo_lagrangian --seed 0 --capacity 80 --cost-limit 70 --
 
 For tank 80 use `--capacity 80` in the training commands. Add `--mode greedy` to
 `summarize_runs` for the greedy tables. A 3M run takes about 10 minutes on a laptop.
+
+A run with the same seed gives the same numbers again on the same machine. PPO seed 0 and
+PPO-Lagrangian seeds 0 and 3 of the main comparison were trained a second time six days
+later, and every test episode and every row of `evaluations.csv` came out the same.

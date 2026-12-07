@@ -11,6 +11,8 @@ MODELS = "models"
 ONE_OF_EACH = [
     ("ppo_tank100_cutoff_wind5_seed0", ("sampled",)),
     ("ppo_lag_tank100_d70_shield_cutoff_wind5_seed0", ("sampled",)),
+    # trained without the fuel in the observation, 8 inputs
+    ("ppo_lag_tank100_d70_nofuelobs_cutoff_wind5_seed0", ("sampled",)),
     ("sac_tank100_cutoff_wind5_seed0", ("sampled",)),
     ("sb3_ppo_beta1_tank100_cutoff_wind5_seed0", ("sampled",)),
     # DQN flies its best checkpoint, greedily
@@ -36,6 +38,8 @@ def test_cell_envs():
     assert shielded.get_wrapper_attr("margin") == 0.1
     sac = grid.make_env("sac", 120, 0)
     assert sac.action_space.shape == (2,) and not sac.unwrapped.enable_wind
+    assert env.observation_space.shape == (9,)
+    assert grid.make_env("ppo", 80, 15, observe_fuel=False).observation_space.shape == (8,)
 
 
 @pytest.mark.parametrize("model, section", ONE_OF_EACH)

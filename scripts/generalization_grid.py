@@ -9,7 +9,8 @@ Here each one flies --episodes episodes in every cell of tanks 80 / 100 / 120 x 
 0 / 5 / 10 / 15 / 20, with the cut-off on and sampled actions (DQN greedy, as in every DQN
 result). The episodes start from the same seeds (10_000+) as the models' own evaluation, so
 the tank 100 / wind 5 cell repeats it. Shield models fly with their shield and the margin
-from their eval.json, SAC models on the continuous lander.
+from their eval.json, SAC models on the continuous lander, and models trained without the
+fuel in the observation fly without it.
 
 Writes runs/grid/<model>.json for every model (an interrupted run continues where it
 stopped), runs/grid/summary.json with the mean +- 95% CI over seeds of every agent and
@@ -108,9 +109,9 @@ def cell_key(tank, wind):
     return f"tank{tank:g}_wind{wind:g}"
 
 
-def make_env(kind, tank, wind, shield_margin=None):
+def make_env(kind, tank, wind, shield_margin=None, observe_fuel=True):
     """The env of one grid cell for a kind of model, with the cut-off on."""
-    kwargs = dict(cutoff=True, **wind_kwargs(wind))
+    kwargs = dict(cutoff=True, observe_fuel=observe_fuel, **wind_kwargs(wind))
     if kind == "sac":
         return make_continuous_fuel_lander(tank, **kwargs)
     if shield_margin is not None:
@@ -119,24 +120,27 @@ def make_env(kind, tank, wind, shield_margin=None):
 
 
 def load_model(run_dir):
-    """act(obs) -> action (sampled, DQN greedy), the kind and the shield margin or None."""
+    """act(obs) -> action (sampled, DQN greedy), the kind, the shield margin or None, and
+    whether the model was trained with the fuel in its observation."""
     run_dir = Path(run_dir)
     kind = kind_of(run_dir.name)
     with open(run_dir / "eval.json") as f:
         config = json.load(f)
     margin = config.get("shield_margin") if config.get("shield") else None
+    # runs from before the option have no entry, they all saw the fuel
+    observe_fuel = config.get("observe_fuel", True)
     policy = make_policy(kind, run_dir / MODEL_FILES[kind])
-    return (lambda obs: policy(obs, False)), kind, margin
+    return (lambda obs: policy(obs, False)), kind, margin, observe_fuel
 
 
 def evaluate_model(run_dir, tanks=TANKS, winds=WINDS, n_episodes=100, seed=EVAL_SEED):
     """Fly one model in every cell. Returns its summary per cell and the per-episode fuel."""
     torch.set_num_threads(1)
-    act, kind, margin = load_model(run_dir)
+    act, kind, margin, observe_fuel = load_model(run_dir)
     cells = {}
     for tank in tanks:
         for wind in winds:
-            env = make_env(kind, tank, wind, margin)
+            env = make_env(kind, tank, wind, margin, observe_fuel)
             # same as fuel_lander.evaluation.episodes.evaluate, so sampling is reproducible
             torch.manual_seed(seed)
             stats = run_episodes(act, env, n_episodes, seed)

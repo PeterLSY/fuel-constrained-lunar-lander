@@ -622,9 +622,24 @@ python -m scripts.generalization_grid               # writes runs/grid/ and docs
 python -m scripts.generalization_grid --plot-only   # only redraw the heat maps
 ```
 
+How the episodes end, and what the flights look like. Both fly the models in `models/` on
+the test episodes of the grid, a few minutes each:
+
+```
+python -m scripts.failure_modes        # runs/failure_modes.json and docs/figures/failure_modes.png
+python -m scripts.plot_trajectories    # docs/figures/trajectories.png and thrust.png
+```
+
+`fuel_lander/evaluation/flights.py` flies an episode and keeps every step (position, fuel
+burned, fuel left, shield overrides). An episode ends in one of six ways: landed on the
+pad, landed next to it, crash with an empty tank, crash with fuel left, left the screen, or
+time out. The first is `success` and the third `dry_crash` of `run_episodes`.
+
 Results so far (baselines, budget calibration, penalty sweep, generalization grid) are in
 `docs/results.md`.
 The from-scratch agents in the setting of the main comparison (PPO and PPO-Lagrangian with
 and without the shield on tanks of 100 and 80, the shield margin, the learned lambda against
 a fixed one, the step size and PID update of lambda, the budget d, the agents without the
 fuel in the observation) are in `docs/lagrangian.md`.
+How the failed episodes end (empty tank or hard landing), the flight paths and the engine
+use against the height are in `docs/failure_modes.md`.

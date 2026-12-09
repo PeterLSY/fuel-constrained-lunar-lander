@@ -224,6 +224,36 @@ which is PPO with a fixed penalty of lambda per unit of fuel. Main setting, tank
   with beta = 1.0 gives 85%, 77.9, 85% and 0.99M. Fuel, violations and learning speed
   agree, our success rate is 4 points lower.
 
+## Fixed penalty with the shield (5 seeds)
+
+The proposal has every PPO variant with and without the shield. For the fixed penalty we
+did not train with the shield, so this is a test-time check: the agents with lambda fixed
+at 0, 1 and 2 from the table above fly with `scripts/evaluate_shield.py` on the tank they
+trained with and on a tank of 80, once without and once with the shield (margin 0.1). Wind
+level 5, cut-off on, sampled actions, test seeds 10000+. Lambda 3 is left out because it
+never lands. Cells are success rate (out-of-fuel crash), mean +- 95% CI over the 5 agents.
+
+| lambda | tank 100, no shield | tank 100, shield | tank 80, no shield | tank 80, shield |
+|---|---|---|---|---|
+| 0 (PPO) | 91% +- 4% (0%) | 91% +- 4% (0%) | 47% +- 24% (47%) | 76% +- 3% (4%) |
+| fixed at 1 | 83% +- 7% (0%) | 83% +- 6% (0%) | 69% +- 23% (16%) | 71% +- 6% (3%) |
+| fixed at 2 | 66% +- 24% (0%) | 67% +- 24% (1%) | 64% +- 27% (1%) | 63% +- 26% (3%) |
+
+- The more fuel an agent saves by itself, the less the shield has to do. On tank 80 the PPO
+  agents burn 79 of the 80 units and run dry in 47% of the episodes, and the shield brings
+  them from 47% to 76%. With lambda fixed at 2 the agents use 69 units and hardly ever run
+  dry, and the shield changes nothing (64% and 63%). It changes the action in 10% of the
+  steps for PPO, in 7% for lambda 1 and in 2% for lambda 2.
+- With lambda fixed at 1 the mean hardly moves (69% to 71%), but the seeds agree much better
+  (CI of 6 points instead of 23). One seed runs dry without the shield and goes from 37% to
+  73%. Two seeds that did not need the shield lose 14 and 8 points (82% to 68%, 81% to 73%).
+- On the tank the agents trained with the shield makes no difference for any lambda, as in
+  the main comparison.
+- The columns without a shield are not exactly the table above (83% and 81% for lambda 1).
+  The episodes are the same, the random numbers of the sampled actions are not.
+- This only tests the shield at test time. A fixed penalty trained with the shield was not
+  run.
+
 ## Step size and PID update of lambda (3 seeds)
 
 | update of lambda | success | fuel | fuel in training, last 0.5M steps | final lambda |
@@ -342,6 +372,9 @@ python -m scripts.summarize_runs "runs/ppo_lag_tank100_d70_fixed1_cutoff_wind5_s
 # shield margin at test time, one call per margin (add --greedy for the greedy tables)
 python -m scripts.evaluate_shield "runs/ppo_lag_tank100_d70_cutoff_wind5_seed*" --capacities 100 90 80 --cutoff --wind 5 --seed 20000 --margin 0.2
 python -m scripts.evaluate_shield "runs/ppo_lag_tank80_d70_cutoff_wind5_seed*" --capacities 80 70 --cutoff --wind 5 --seed 20000 --margin 0.2
+
+# fixed penalty with the shield at test time, also for ppo_tank100 and fixed2
+python -m scripts.evaluate_shield "models/ppo_lag_tank100_d70_fixed1_cutoff_wind5_seed*" --capacities 80 100 --cutoff --wind 5
 
 # shield margin in training (the run directory has no margin in its name, so give one)
 python -m scripts.train_ppo_lagrangian --seed 0 --capacity 80 --cost-limit 70 --cutoff --wind 5 --total-steps 3000000 --shield --shield-margin 0.2 --out-dir runs/ppo_lag_tank80_d70_shield_m0.2_cutoff_wind5_seed0
